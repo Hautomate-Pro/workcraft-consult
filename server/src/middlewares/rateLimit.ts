@@ -15,3 +15,17 @@ export const loginLimiter = rateLimit({
   limit: 10,
   message: { error: "Too many sign-in attempts. Please try again in a few minutes." },
 });
+
+export const registrationLimiter = rateLimit({
+  ...base,
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  message: { error: "Too many registration attempts. Please try again in a few minutes." },
+});
+
+export const invitationLookupLimiter = rateLimit({
+  ...base,
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  message: { error: "Too many invitation checks. Please try again in a few minutes." },
+});

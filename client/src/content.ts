@@ -29,6 +29,7 @@ export const exploreLinks = [
   ...navLinks.slice(1),
   { label: "Register interest", to: "/register-interest" },
   { label: "Learner portal", to: "/learner-portal" },
+  { label: "Create an account", to: "/register" },
 ];
 
 export const services = [
@@ -298,6 +299,7 @@ export const formContent = {
   contactPageTitle: "Contact",
   interestPageTitle: "Register interest",
   portalPageTitle: "Learner portal",
+  registrationPageTitle: "Create an account",
   name: "Name",
   fullName: "Full name",
   email: "Email address",
@@ -311,6 +313,13 @@ export const formContent = {
   sendMessage: "Send message",
   submitInterest: "Register interest",
   signIn: "Sign in",
+  createAccount: "Create account",
+  confirmPassword: "Confirm password",
+  passwordMinimum: "Use at least 12 characters.",
+  passwordMaximum: "Password must not exceed 72 UTF-8 bytes.",
+  passwordsDoNotMatch: "Passwords do not match.",
+  registrationSuccess: "Your application has been received. An administrator must approve your account before you can sign in.",
+  registrationError: "We couldn’t submit your application. Please try again.",
   password: "Password",
   sending: "Sending…",
   required: "This field is required.",
@@ -340,6 +349,18 @@ export const portalContent = {
   title: "Welcome back",
   intro: "The learner portal opens when your cohort starts.",
   loginError: "We couldn’t sign you in. Please check your details and try again.",
+  registrationPrompt: "New to Workcraft? Create an account to apply for learner access.",
+};
+
+export const registrationContent = {
+  eyebrow: "Learner application",
+  title: "Create your learner account",
+  intro: "Submit an application for portal access. An administrator will review and approve your account before sign-in is enabled.",
+  passwordHint: "At least 12 characters.",
+  invitationChecking: "Checking your invitation…",
+  invitationFor: "This invitation is for",
+  invitationExpires: "Invitation expires",
+  invitationInvalid: "This invitation is invalid, expired, or has already been used. Ask the administrator who invited you for a new link.",
 };
 
 export const notFoundContent = {

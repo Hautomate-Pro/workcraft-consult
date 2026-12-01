@@ -21,8 +21,15 @@ export type LoginPayload = {
   password: string;
 };
 
-export type Role = "learner" | "admin";
-export type SessionUser = { id: string; email: string; fullName: string; role: Role };
+export type Role = "learner" | "instructor" | "admin";
+export type AccountState = "pending" | "active" | "suspended" | "rejected";
+export type SessionUser = {
+  id: string;
+  email: string;
+  fullName: string;
+  role: Role;
+  accountState: AccountState;
+};
 
 export type InterestRow = {
   id: string;
@@ -47,6 +54,100 @@ export type MessageRow = {
   message: string;
   status: MessageStatus;
   createdAt: string;
+};
+
+export type AdminUserRow = {
+  id: string;
+  email: string;
+  fullName: string;
+  role: Role;
+  accountState: AccountState;
+  stateReason: string | null;
+  approvedAt: string | null;
+  suspendedAt: string | null;
+  createdAt: string;
+};
+
+export type LearningWorkspace = {
+  courses: Array<{
+    cohortId: string | null;
+    classGroupId: string | null;
+    classGroupName: string | null;
+    cohortName: string;
+    courseTitle: string;
+    membershipRole: "learner" | "trainer" | "assessor" | "supervisor";
+    startDate: string;
+    endDate: string;
+    cohortStatus: "draft" | "active" | "completed" | "archived";
+  }>;
+  resources: Array<{
+    id: string;
+    resourceKey: string;
+    version: number;
+    cohortId: string;
+    classGroupId: string | null;
+    module: string;
+    title: string;
+    description: string | null;
+    kind: "document" | "slides" | "template" | "recording" | "link";
+    url: string;
+    required: boolean;
+    releaseAt: string;
+    published: boolean;
+    changeNote: string | null;
+    createdAt: string;
+  }>;
+  announcements: Array<{
+    id: string;
+    cohortId: string;
+    classGroupId: string | null;
+    title: string;
+    body: string;
+    publishedAt: string;
+    createdAt: string;
+  }>;
+};
+
+export type LearningSetup = {
+  courses: Array<{
+    id: string;
+    title: string;
+    slug: string;
+    description: string | null;
+    status: string;
+    createdAt: string;
+  }>;
+  cohorts: Array<{
+    id: string;
+    courseId: string;
+    courseTitle: string;
+    name: string;
+    startDate: string;
+    endDate: string;
+    timezone: string;
+    status: string;
+  }>;
+  classGroups: Array<{ id: string; cohortId: string; name: string; createdAt: string }>;
+  projectGroups: Array<{
+    id: string;
+    cohortId: string;
+    name: string;
+    brief: string | null;
+    createdAt: string;
+  }>;
+  memberships: Array<{
+    id: string;
+    userId: string;
+    fullName: string;
+    email: string;
+    cohortId: string | null;
+    cohortName: string | null;
+    classGroupId: string | null;
+    projectGroupId: string | null;
+    membershipRole: "learner" | "trainer" | "assessor" | "supervisor";
+    startAt: string;
+    endAt: string | null;
+  }>;
 };
 
 type SuccessResponse = { ok: true };
@@ -102,9 +203,19 @@ function parseUser(value: unknown): SessionUser {
     typeof value.id === "string" &&
     typeof value.email === "string" &&
     typeof value.fullName === "string" &&
-    (value.role === "learner" || value.role === "admin")
+    (value.role === "learner" || value.role === "instructor" || value.role === "admin") &&
+    (value.accountState === "pending" ||
+      value.accountState === "active" ||
+      value.accountState === "suspended" ||
+      value.accountState === "rejected")
   ) {
-    return { id: value.id, email: value.email, fullName: value.fullName, role: value.role };
+    return {
+      id: value.id,
+      email: value.email,
+      fullName: value.fullName,
+      role: value.role,
+      accountState: value.accountState,
+    };
   }
   throw new ApiError(500, "The server returned an unexpected response. Please try again.");
 }
@@ -124,6 +235,77 @@ async function expectOk(result: Promise<Record<string, unknown>>): Promise<Succe
 
 export const submitInterest = (payload: InterestPayload) => expectOk(postJson("/api/interest", payload));
 export const submitContact = (payload: ContactPayload) => expectOk(postJson("/api/contact", payload));
+
+export type RegistrationPayload = {
+  fullName: string;
+  email: string;
+  password: string;
+  invitationToken?: string;
+};
+
+export const registerAccount = (payload: RegistrationPayload) =>
+  expectOk(postJson("/api/auth/register", payload));
+
+export type AccountInvitationRow = {
+  id: string;
+  email: string;
+  createdAt: string;
+  expiresAt: string;
+  acceptedAt: string | null;
+  revokedAt: string | null;
+};
+
+export async function fetchAccountInvitations(): Promise<AccountInvitationRow[]> {
+  const result = await request("/api/admin/invitations");
+  return Array.isArray(result.items) ? (result.items as AccountInvitationRow[]) : [];
+}
+
+export async function createAccountInvitation(email: string): Promise<{
+  invitation: Pick<AccountInvitationRow, "id" | "email" | "expiresAt">;
+  token: string;
+}> {
+  const result = await postJson("/api/admin/invitations", { email });
+  if (
+    isRecord(result.invitation) &&
+    typeof result.invitation.id === "string" &&
+    typeof result.invitation.email === "string" &&
+    typeof result.invitation.expiresAt === "string" &&
+    typeof result.token === "string"
+  ) {
+    return {
+      invitation: {
+        id: result.invitation.id,
+        email: result.invitation.email,
+        expiresAt: result.invitation.expiresAt,
+      },
+      token: result.token,
+    };
+  }
+  throw new ApiError(500, "The server returned an unexpected response. Please try again.");
+}
+
+export async function fetchAccountInvitation(token: string): Promise<{
+  email: string;
+  expiresAt: string;
+}> {
+  const result = await request(`/api/auth/invitations/${encodeURIComponent(token)}`);
+  if (
+    isRecord(result.invitation) &&
+    typeof result.invitation.email === "string" &&
+    typeof result.invitation.expiresAt === "string"
+  ) {
+    return { email: result.invitation.email, expiresAt: result.invitation.expiresAt };
+  }
+  throw new ApiError(500, "The server returned an unexpected response. Please try again.");
+}
+
+export const revokeAccountInvitation = (id: string, reason: string) =>
+  expectOk(
+    request(`/api/admin/invitations/${id}/revoke`, {
+      method: "PATCH",
+      body: JSON.stringify({ reason }),
+    })
+  );
 
 export async function signIn(payload: LoginPayload): Promise<SessionUser> {
   const result = await postJson("/api/auth/login", payload);
@@ -157,3 +339,120 @@ export async function fetchMessages(): Promise<MessageRow[]> {
 
 export const updateMessageStatus = (id: string, status: MessageStatus) =>
   expectOk(request(`/api/admin/messages/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }));
+
+export async function fetchUsers(): Promise<AdminUserRow[]> {
+  const result = await request("/api/admin/users");
+  return Array.isArray(result.items) ? (result.items as AdminUserRow[]) : [];
+}
+
+export const updateUserState = (
+  id: string,
+  accountState: AccountState,
+  reason: string
+) =>
+  expectOk(
+    request(`/api/admin/users/${id}/state`, {
+      method: "PATCH",
+      body: JSON.stringify({ accountState, reason }),
+    })
+  );
+
+export const updateUserRole = (id: string, role: Role, reason: string) =>
+  expectOk(
+    request(`/api/admin/users/${id}/role`, {
+      method: "PATCH",
+      body: JSON.stringify({ role, reason }),
+    })
+  );
+
+export async function fetchLearningWorkspace(): Promise<LearningWorkspace> {
+  const result = await request("/api/learning/workspace");
+  if (
+    !isRecord(result.workspace) ||
+    !Array.isArray(result.workspace.courses) ||
+    !Array.isArray(result.workspace.resources) ||
+    !Array.isArray(result.workspace.announcements)
+  ) {
+    throw new ApiError(500, "The server returned an unexpected response. Please try again.");
+  }
+  return result.workspace as LearningWorkspace;
+}
+
+export async function fetchLearningSetup(): Promise<LearningSetup> {
+  const result = await request("/api/admin/learning-setup");
+  if (
+    !Array.isArray(result.courses) ||
+    !Array.isArray(result.cohorts) ||
+    !Array.isArray(result.classGroups) ||
+    !Array.isArray(result.projectGroups) ||
+    !Array.isArray(result.memberships)
+  ) {
+    throw new ApiError(500, "The server returned an unexpected response. Please try again.");
+  }
+  return result as LearningSetup;
+}
+
+export const createCourse = (payload: {
+  title: string;
+  slug: string;
+  description?: string;
+}) => request("/api/admin/courses", { method: "POST", body: JSON.stringify(payload) });
+
+export const createCohort = (payload: {
+  courseId: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  timezone: string;
+}) => request("/api/admin/cohorts", { method: "POST", body: JSON.stringify(payload) });
+
+export const createClassGroup = (cohortId: string, name: string) =>
+  request(`/api/admin/cohorts/${cohortId}/class-groups`, {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+
+export const createProjectGroup = (cohortId: string, name: string, brief?: string) =>
+  request(`/api/admin/cohorts/${cohortId}/project-groups`, {
+    method: "POST",
+    body: JSON.stringify({ name, brief }),
+  });
+
+export const createMembership = (payload: {
+  userId: string;
+  cohortId: string;
+  classGroupId?: string;
+  projectGroupId?: string;
+  role: "learner" | "trainer" | "assessor" | "supervisor";
+  reason: string;
+}) => request("/api/admin/memberships", { method: "POST", body: JSON.stringify(payload) });
+
+export const revokeMembership = (id: string, reason: string) =>
+  request(`/api/admin/memberships/${id}`, {
+    method: "DELETE",
+    body: JSON.stringify({ reason }),
+  });
+
+export type LearningResourceKind = "document" | "slides" | "template" | "recording" | "link";
+
+export const createLearningResource = (payload: {
+  cohortId: string;
+  classGroupId: string;
+  module: string;
+  title: string;
+  description?: string;
+  kind: LearningResourceKind;
+  url: string;
+  required: boolean;
+  releaseAt?: string;
+  published: boolean;
+}) => request("/api/learning/resources", { method: "POST", body: JSON.stringify(payload) });
+
+export const createLearningResourceVersion = (
+  id: string,
+  payload: { url: string; changeNote?: string }
+) =>
+  request(`/api/learning/resources/${id}/versions`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });

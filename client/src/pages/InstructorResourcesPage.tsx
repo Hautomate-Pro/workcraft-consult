@@ -1,0 +1,248 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Container } from "../components/Container";
+import { PageHero } from "../components/PageHero";
+import {
+  createLearningResource,
+  createLearningResourceVersion,
+  fetchLearningWorkspace,
+  type LearningResourceKind,
+  type LearningWorkspace,
+} from "../lib/api";
+import { useDocumentTitle } from "../lib/useDocumentTitle";
+
+const resourceKinds: { value: LearningResourceKind; label: string }[] = [
+  { value: "document", label: "Document" },
+  { value: "slides", label: "Slides" },
+  { value: "template", label: "Template" },
+  { value: "recording", label: "Recording" },
+  { value: "link", label: "Link" },
+];
+
+export function InstructorResourcesPage() {
+  useDocumentTitle("Instructor resources");
+  const [workspace, setWorkspace] = useState<LearningWorkspace | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [classGroupId, setClassGroupId] = useState("");
+  const [module, setModule] = useState("");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [kind, setKind] = useState<LearningResourceKind>("document");
+  const [url, setUrl] = useState("");
+  const [releaseAt, setReleaseAt] = useState("");
+  const [required, setRequired] = useState(false);
+  const [published, setPublished] = useState(false);
+  const [versionResourceId, setVersionResourceId] = useState("");
+  const [versionUrl, setVersionUrl] = useState("");
+  const [changeNote, setChangeNote] = useState("");
+
+  async function loadWorkspace() {
+    setWorkspace(await fetchLearningWorkspace());
+  }
+
+  useEffect(() => {
+    let active = true;
+    fetchLearningWorkspace()
+      .then((data) => {
+        if (active) setWorkspace(data);
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(reason instanceof Error ? reason.message : "Could not load assigned groups.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const assignedGroups = useMemo(() => {
+    const groups = new Map<string, { id: string; cohortId: string; label: string }>();
+    for (const course of workspace?.courses ?? []) {
+      if (course.classGroupId && !groups.has(course.classGroupId)) {
+        groups.set(course.classGroupId, {
+          id: course.classGroupId,
+          cohortId: course.cohortId ?? "",
+          label: `${course.courseTitle} · ${course.cohortName} · ${course.classGroupName ?? "Class group"}`,
+        });
+      }
+    }
+    return [...groups.values()];
+  }, [workspace]);
+
+  async function submitResource(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const group = assignedGroups.find((item) => item.id === classGroupId);
+    if (!group) {
+      setError("Select one of your assigned class groups.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      await createLearningResource({
+        cohortId: group.cohortId,
+        classGroupId: group.id,
+        module,
+        title,
+        description: description || undefined,
+        kind,
+        url,
+        required,
+        releaseAt: releaseAt ? new Date(releaseAt).toISOString() : undefined,
+        published,
+      });
+      await loadWorkspace();
+      setTitle("");
+      setDescription("");
+      setModule("");
+      setUrl("");
+      setReleaseAt("");
+      setRequired(false);
+      setPublished(false);
+      setMessage("Resource saved.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save this resource.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function submitVersion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!versionResourceId) {
+      setError("Choose a resource to version.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      await createLearningResourceVersion(versionResourceId, {
+        url: versionUrl,
+        changeNote: changeNote || undefined,
+      });
+      await loadWorkspace();
+      setVersionUrl("");
+      setChangeNote("");
+      setMessage("New resource version saved.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save this version.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <PageHero
+        eyebrow="Instructor workspace"
+        title="Course resources"
+        description="Publish and version learning materials for your assigned class groups."
+      />
+      <section className="bg-bg py-10 sm:py-14">
+        <Container className="max-w-5xl">
+          {error && <p role="alert" className="mb-5 rounded-lg border border-bad/30 bg-surface p-3 text-sm text-bad">{error}</p>}
+          {message && <p role="status" className="mb-5 rounded-lg border border-line bg-surface p-3 text-sm text-fg">{message}</p>}
+          {loading ? (
+            <p role="status" className="py-16 text-center text-sm text-muted">Loading assigned groups…</p>
+          ) : (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+                <h2 className="font-display text-lg font-bold text-fg">Add a resource</h2>
+                <p className="mt-2 text-sm leading-6 text-muted">Add a hosted link. Choose whether it is visible now or scheduled for later release.</p>
+                {assignedGroups.length === 0 ? (
+                  <p className="mt-5 rounded-lg bg-surface-2 p-4 text-sm text-muted">No class groups are assigned to your instructor account yet.</p>
+                ) : (
+                  <form onSubmit={submitResource} className="mt-5 grid gap-3">
+                    <label className="grid gap-1 text-sm font-semibold text-fg">Assigned class group
+                      <select required value={classGroupId} onChange={(event) => setClassGroupId(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2">
+                        <option value="">Select a group</option>
+                        {assignedGroups.map((group) => <option key={group.id} value={group.id}>{group.label}</option>)}
+                      </select>
+                    </label>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="grid gap-1 text-sm font-semibold text-fg">Module / week
+                        <input required maxLength={120} value={module} onChange={(event) => setModule(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                      </label>
+                      <label className="grid gap-1 text-sm font-semibold text-fg">Resource type
+                        <select value={kind} onChange={(event) => setKind(event.target.value as LearningResourceKind)} className="rounded-lg border border-line bg-surface-2 px-3 py-2">
+                          {resourceKinds.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                    <label className="grid gap-1 text-sm font-semibold text-fg">Title
+                      <input required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                    </label>
+                    <label className="grid gap-1 text-sm font-semibold text-fg">Description
+                      <textarea maxLength={2000} rows={3} value={description} onChange={(event) => setDescription(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                    </label>
+                    <label className="grid gap-1 text-sm font-semibold text-fg">Resource URL
+                      <input required type="url" maxLength={2048} value={url} onChange={(event) => setUrl(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                    </label>
+                    <label className="grid gap-1 text-sm font-semibold text-fg">Release date (optional)
+                      <input type="datetime-local" value={releaseAt} onChange={(event) => setReleaseAt(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                    </label>
+                    <label className="flex items-center gap-2 text-sm text-fg">
+                      <input type="checkbox" checked={required} onChange={(event) => setRequired(event.target.checked)} />
+                      Required resource
+                    </label>
+                    <label className="flex items-center gap-2 text-sm text-fg">
+                      <input type="checkbox" checked={published} onChange={(event) => setPublished(event.target.checked)} />
+                      Publish when released
+                    </label>
+                    <button disabled={saving} className="min-h-10 rounded-lg bg-brand px-4 py-2 text-sm font-bold text-brand-fg disabled:opacity-60">{saving ? "Saving…" : "Save resource"}</button>
+                  </form>
+                )}
+              </section>
+
+              <div className="space-y-6">
+                <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+                  <h2 className="font-display text-lg font-bold text-fg">Create a new version</h2>
+                  <form onSubmit={submitVersion} className="mt-4 grid gap-3">
+                    <label className="grid gap-1 text-sm font-semibold text-fg">Resource
+                      <select required value={versionResourceId} onChange={(event) => setVersionResourceId(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2">
+                        <option value="">Select a resource</option>
+                        {workspace?.resources.map((resource) => <option key={resource.resourceKey} value={resource.id}>{resource.title} · v{resource.version}</option>)}
+                      </select>
+                    </label>
+                    <label className="grid gap-1 text-sm font-semibold text-fg">Updated URL
+                      <input required type="url" maxLength={2048} value={versionUrl} onChange={(event) => setVersionUrl(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                    </label>
+                    <label className="grid gap-1 text-sm font-semibold text-fg">What changed?
+                      <input maxLength={1000} value={changeNote} onChange={(event) => setChangeNote(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                    </label>
+                    <button disabled={saving || !workspace?.resources.length} className="min-h-10 rounded-lg border border-line bg-surface-2 px-4 py-2 text-sm font-bold text-fg disabled:opacity-60">{saving ? "Saving…" : "Save new version"}</button>
+                  </form>
+                </section>
+
+                <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+                  <h2 className="font-display text-lg font-bold text-fg">Assigned resources</h2>
+                  {workspace?.resources.length ? (
+                    <ul className="mt-4 divide-y divide-line">
+                      {workspace.resources.map((resource) => (
+                        <li key={resource.resourceKey} className="py-3 first:pt-0 last:pb-0">
+                          <p className="font-semibold text-fg">{resource.title} · v{resource.version}</p>
+                          <p className="mt-1 text-xs text-muted">
+                            {resource.module} · {resource.published ? "Published" : "Draft"}
+                            {resource.changeNote ? ` · ${resource.changeNote}` : ""}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-3 text-sm text-muted">No resources have been added to your assigned groups.</p>
+                  )}
+                </section>
+              </div>
+            </div>
+          )}
+        </Container>
+      </section>
+    </>
+  );
+}

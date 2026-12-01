@@ -16,8 +16,17 @@ async function main() {
 
   await getDb()
     .insert(users)
-    .values({ email, passwordHash, fullName: ADMIN_NAME ?? "Admin", role: "admin" })
-    .onConflictDoUpdate({ target: users.email, set: { passwordHash, role: "admin" } });
+    .values({
+      email,
+      passwordHash,
+      fullName: ADMIN_NAME ?? "Admin",
+      role: "admin",
+      accountState: "active",
+    })
+    .onConflictDoUpdate({
+      target: users.email,
+      set: { passwordHash, role: "admin", accountState: "active" },
+    });
 
   console.log(`Admin ready: ${email}`);
 }

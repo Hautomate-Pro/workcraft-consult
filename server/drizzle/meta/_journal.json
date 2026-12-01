@@ -8,6 +8,41 @@
       "when": 1795540930074,
       "tag": "0000_typical_siren",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796132334102,
+      "tag": "0001_gigantic_bloodstrike",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796133380580,
+      "tag": "0002_purple_texas_twister",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796134292305,
+      "tag": "0003_simple_ikaris",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796134568695,
+      "tag": "0004_third_sumo",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796135543228,
+      "tag": "0005_jittery_boom_boom",
+      "breakpoints": true
     }
   ]
 }

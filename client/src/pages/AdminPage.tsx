@@ -1,18 +1,32 @@
 import { Download, Mail, Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Container } from "../components/Container";
 import { PageHero } from "../components/PageHero";
+import { AdminInvitationsPanel } from "./AdminInvitationsPanel";
 import {
+  fetchUsers,
+  fetchLearningSetup,
   fetchInterest,
   fetchMessages,
+  createClassGroup,
+  createCohort,
+  createCourse,
+  createMembership,
+  createProjectGroup,
+  revokeMembership,
+  updateUserState,
+  updateUserRole,
   updateMessageStatus,
+  type AccountState,
+  type AdminUserRow,
   type InterestRow,
+  type LearningSetup,
   type MessageRow,
   type MessageStatus,
 } from "../lib/api";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
-type Tab = "signups" | "messages";
+type Tab = "signups" | "messages" | "users" | "invitations" | "learning";
 
 const statusOptions: { value: MessageStatus; label: string }[] = [
   { value: "new", label: "New" },
@@ -37,17 +51,45 @@ export function AdminPage() {
   const [tab, setTab] = useState<Tab>("signups");
   const [interest, setInterest] = useState<InterestRow[]>([]);
   const [messages, setMessages] = useState<MessageRow[]>([]);
+  const [users, setUsers] = useState<AdminUserRow[]>([]);
+  const [learningSetup, setLearningSetup] = useState<LearningSetup | null>(null);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
+  const [courseTitle, setCourseTitle] = useState("");
+  const [courseSlug, setCourseSlug] = useState("");
+  const [cohortCourseId, setCohortCourseId] = useState("");
+  const [cohortName, setCohortName] = useState("");
+  const [cohortStart, setCohortStart] = useState("");
+  const [cohortEnd, setCohortEnd] = useState("");
+  const [groupCohortId, setGroupCohortId] = useState("");
+  const [groupType, setGroupType] = useState<"class" | "project">("class");
+  const [groupName, setGroupName] = useState("");
+  const [groupBrief, setGroupBrief] = useState("");
+  const [assignmentUserId, setAssignmentUserId] = useState("");
+  const [assignmentCohortId, setAssignmentCohortId] = useState("");
+  const [assignmentGroupType, setAssignmentGroupType] = useState<"class" | "project">("class");
+  const [assignmentGroupId, setAssignmentGroupId] = useState("");
+  const [assignmentReason, setAssignmentReason] = useState("");
+  const [assignmentRole, setAssignmentRole] = useState<
+    "learner" | "trainer" | "assessor" | "supervisor"
+  >("learner");
 
   useEffect(() => {
     let active = true;
-    Promise.all([fetchInterest(), fetchMessages()])
-      .then(([interestRows, messageRows]) => {
+    Promise.all([
+      fetchInterest(),
+      fetchMessages(),
+      fetchUsers(),
+      fetchLearningSetup(),
+    ])
+      .then(([interestRows, messageRows, userRows, setup]) => {
         if (!active) return;
         setInterest(interestRows);
         setMessages(messageRows);
+        setUsers(userRows);
+        setLearningSetup(setup);
       })
       .catch((err: unknown) => {
         if (active) setError(err instanceof Error ? err.message : "Could not load the data.");
@@ -71,6 +113,86 @@ export function AdminPage() {
   }, [interest, query]);
 
   const newCount = messages.filter((m) => m.status === "new").length;
+  const activeUsers = users.filter((user) => user.accountState === "active");
+  const selectedAssignmentUser = activeUsers.find((user) => user.id === assignmentUserId);
+  const assignmentGroups =
+    assignmentGroupType === "class"
+      ? learningSetup?.classGroups.filter((group) => group.cohortId === assignmentCohortId) ?? []
+      : learningSetup?.projectGroups.filter((group) => group.cohortId === assignmentCohortId) ?? [];
+
+  async function runLearningMutation(action: () => Promise<unknown>) {
+    setSaving(true);
+    setError("");
+    try {
+      await action();
+      setLearningSetup(await fetchLearningSetup());
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The change could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function submitCourse(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void runLearningMutation(async () => {
+      await createCourse({ title: courseTitle, slug: courseSlug });
+      setCourseTitle("");
+      setCourseSlug("");
+    });
+  }
+
+  function submitCohort(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void runLearningMutation(async () => {
+      await createCohort({
+        courseId: cohortCourseId,
+        name: cohortName,
+        startDate: new Date(cohortStart).toISOString(),
+        endDate: new Date(cohortEnd).toISOString(),
+        timezone: "Africa/Lagos",
+      });
+      setCohortName("");
+      setCohortStart("");
+      setCohortEnd("");
+    });
+  }
+
+  function submitGroup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void runLearningMutation(async () => {
+      if (groupType === "class") {
+        await createClassGroup(groupCohortId, groupName);
+      } else {
+        await createProjectGroup(groupCohortId, groupName, groupBrief);
+      }
+      setGroupName("");
+      setGroupBrief("");
+    });
+  }
+
+  function submitAssignment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void runLearningMutation(async () => {
+      await createMembership({
+        userId: assignmentUserId,
+        cohortId: assignmentCohortId,
+        ...(assignmentGroupType === "class"
+          ? { classGroupId: assignmentGroupId }
+          : { projectGroupId: assignmentGroupId }),
+        role: assignmentRole,
+        reason: assignmentReason,
+      });
+      setAssignmentGroupId("");
+      setAssignmentReason("");
+    });
+  }
+
+  async function removeAssignment(id: string) {
+    const reason = window.prompt("Reason for revoking this assignment");
+    if (!reason?.trim()) return;
+    await runLearningMutation(() => revokeMembership(id, reason.trim()));
+  }
 
   async function changeStatus(id: string, status: MessageStatus) {
     const previous = messages;
@@ -81,6 +203,38 @@ export function AdminPage() {
     } catch {
       setMessages(previous);
       setError("Could not update that message. Please try again.");
+    }
+  }
+
+  async function changeUserState(id: string, accountState: AccountState) {
+    const reason = window.prompt("Reason for this account decision");
+    if (!reason?.trim()) return;
+    const previous = users;
+    setError("");
+    setUsers((current) =>
+      current.map((user) =>
+        user.id === id ? { ...user, accountState, stateReason: reason.trim() } : user
+      )
+    );
+    try {
+      await updateUserState(id, accountState, reason.trim());
+    } catch (err) {
+      setUsers(previous);
+      setError(err instanceof Error ? err.message : "Could not update that account.");
+    }
+  }
+
+  async function changeUserRole(id: string, role: AdminUserRow["role"]) {
+    const reason = window.prompt("Reason for this role change");
+    if (!reason?.trim()) return;
+    const previous = users;
+    setError("");
+    setUsers((current) => current.map((user) => (user.id === id ? { ...user, role } : user)));
+    try {
+      await updateUserRole(id, role, reason.trim());
+    } catch (err) {
+      setUsers(previous);
+      setError(err instanceof Error ? err.message : "Could not update that account role.");
     }
   }
 
@@ -103,6 +257,15 @@ export function AdminPage() {
               {newCount > 0 && (
                 <span className="rounded-full bg-bad px-2 py-0.5 text-[10px] font-extrabold text-white">{newCount} new</span>
               )}
+            </button>
+            <button type="button" aria-pressed={tab === "users"} onClick={() => setTab("users")} className={tabClass(tab === "users")}>
+              Accounts ({users.length})
+            </button>
+            <button type="button" aria-pressed={tab === "invitations"} onClick={() => setTab("invitations")} className={tabClass(tab === "invitations")}>
+              Invitations
+            </button>
+            <button type="button" aria-pressed={tab === "learning"} onClick={() => setTab("learning")} className={tabClass(tab === "learning")}>
+              Cohorts & groups
             </button>
           </div>
 
@@ -174,7 +337,7 @@ export function AdminPage() {
                 </div>
               )}
             </div>
-          ) : (
+          ) : tab === "messages" ? (
             <div className="mt-6 space-y-4">
               {messages.length === 0 ? (
                 <p className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-muted">No messages yet.</p>
@@ -210,6 +373,272 @@ export function AdminPage() {
                   </article>
                 ))
               )}
+            </div>
+          ) : tab === "users" ? (
+            <div className="mt-6 overflow-x-auto rounded-xl border border-line bg-surface">
+              {users.length === 0 ? (
+                <p className="p-8 text-center text-sm text-muted">No accounts yet.</p>
+              ) : (
+                <table className="w-full min-w-[760px] text-left text-sm">
+                  <thead className="border-b border-line text-xs uppercase tracking-wider text-muted">
+                    <tr>
+                      <th scope="col" className="px-4 py-3 font-semibold">Name</th>
+                      <th scope="col" className="px-4 py-3 font-semibold">Email</th>
+                      <th scope="col" className="px-4 py-3 font-semibold">Role</th>
+                      <th scope="col" className="px-4 py-3 font-semibold">Account state</th>
+                      <th scope="col" className="px-4 py-3 font-semibold">Decision</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {users.map((user) => (
+                      <tr key={user.id} className="align-top">
+                        <td className="px-4 py-3 font-semibold text-fg">{user.fullName}</td>
+                        <td className="px-4 py-3 text-fg">{user.email}</td>
+                        <td className="px-4 py-3">
+                          <label>
+                            <span className="sr-only">Change role for {user.fullName}</span>
+                            <select
+                              value={user.role}
+                              onChange={(event) =>
+                                changeUserRole(user.id, event.target.value as AdminUserRow["role"])
+                              }
+                              className="rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm font-semibold text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                            >
+                              <option value="learner">Learner</option>
+                              <option value="instructor">Instructor</option>
+                              <option value="admin">Admin</option>
+                            </select>
+                          </label>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="rounded-full bg-surface-2 px-2 py-1 text-xs font-bold text-fg">
+                            {user.accountState}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <label>
+                            <span className="sr-only">Change account state for {user.fullName}</span>
+                            <select
+                              value={user.accountState}
+                              onChange={(event) =>
+                                changeUserState(user.id, event.target.value as AccountState)
+                              }
+                              className="rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm font-semibold text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                            >
+                              <option value="pending">Pending</option>
+                              <option value="active">Active</option>
+                              <option value="suspended">Suspended</option>
+                              <option value="rejected">Rejected</option>
+                            </select>
+                          </label>
+                          {user.stateReason && (
+                            <p className="mt-1 max-w-xs text-xs text-muted">{user.stateReason}</p>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          ) : tab === "invitations" ? (
+            <AdminInvitationsPanel />
+          ) : (
+            <div className="mt-6 space-y-8">
+                  <div className="grid gap-6 lg:grid-cols-2">
+                    <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+                      <h2 className="font-display text-lg font-bold text-fg">Create course</h2>
+                      <form onSubmit={submitCourse} className="mt-4 grid gap-3">
+                        <label className="grid gap-1 text-sm font-semibold text-fg">
+                          Course title
+                          <input required value={courseTitle} onChange={(event) => {
+                            const value = event.target.value;
+                            setCourseTitle(value);
+                            setCourseSlug(value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""));
+                          }} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                        </label>
+                        <label className="grid gap-1 text-sm font-semibold text-fg">
+                          URL slug
+                          <input required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" value={courseSlug} onChange={(event) => setCourseSlug(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                        </label>
+                        <button disabled={saving} className="min-h-10 rounded-lg bg-brand px-4 py-2 text-sm font-bold text-brand-fg disabled:opacity-60">Create course</button>
+                      </form>
+                      {learningSetup?.courses.map((course) => (
+                        <p key={course.id} className="mt-3 text-sm text-muted">{course.title} <span className="text-xs">({course.slug})</span></p>
+                      ))}
+                    </section>
+
+                    <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+                      <h2 className="font-display text-lg font-bold text-fg">Create cohort</h2>
+                      <form onSubmit={submitCohort} className="mt-4 grid gap-3">
+                        <label className="grid gap-1 text-sm font-semibold text-fg">
+                          Course
+                          <select required value={cohortCourseId} onChange={(event) => setCohortCourseId(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2">
+                            <option value="">Select a course</option>
+                            {learningSetup?.courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}
+                          </select>
+                        </label>
+                        <label className="grid gap-1 text-sm font-semibold text-fg">
+                          Cohort name
+                          <input required value={cohortName} onChange={(event) => setCohortName(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                        </label>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="grid gap-1 text-sm font-semibold text-fg">Starts
+                            <input required type="datetime-local" value={cohortStart} onChange={(event) => setCohortStart(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                          </label>
+                          <label className="grid gap-1 text-sm font-semibold text-fg">Ends
+                            <input required type="datetime-local" value={cohortEnd} onChange={(event) => setCohortEnd(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                          </label>
+                        </div>
+                        <p className="text-xs text-muted">Timezone: Africa/Lagos</p>
+                        <button disabled={saving || !learningSetup?.courses.length} className="min-h-10 rounded-lg bg-brand px-4 py-2 text-sm font-bold text-brand-fg disabled:opacity-60">Create cohort</button>
+                      </form>
+                      {learningSetup?.cohorts.map((cohort) => (
+                        <p key={cohort.id} className="mt-3 text-sm text-muted">{cohort.name} · {cohort.courseTitle}</p>
+                      ))}
+                    </section>
+
+                    <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+                      <h2 className="font-display text-lg font-bold text-fg">Create class or project group</h2>
+                      <form onSubmit={submitGroup} className="mt-4 grid gap-3">
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="grid gap-1 text-sm font-semibold text-fg">Group type
+                            <select value={groupType} onChange={(event) => setGroupType(event.target.value as "class" | "project")} className="rounded-lg border border-line bg-surface-2 px-3 py-2">
+                              <option value="class">Class group</option>
+                              <option value="project">Project group</option>
+                            </select>
+                          </label>
+                          <label className="grid gap-1 text-sm font-semibold text-fg">Cohort
+                            <select required value={groupCohortId} onChange={(event) => setGroupCohortId(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2">
+                              <option value="">Select a cohort</option>
+                              {learningSetup?.cohorts.map((cohort) => <option key={cohort.id} value={cohort.id}>{cohort.name}</option>)}
+                            </select>
+                          </label>
+                        </div>
+                        <label className="grid gap-1 text-sm font-semibold text-fg">Group name
+                          <input required value={groupName} onChange={(event) => setGroupName(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                        </label>
+                        {groupType === "project" && (
+                          <label className="grid gap-1 text-sm font-semibold text-fg">Project brief (optional)
+                            <textarea value={groupBrief} onChange={(event) => setGroupBrief(event.target.value)} rows={3} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                          </label>
+                        )}
+                        <button disabled={saving || !learningSetup?.cohorts.length} className="min-h-10 rounded-lg bg-brand px-4 py-2 text-sm font-bold text-brand-fg disabled:opacity-60">Create group</button>
+                      </form>
+                      <p className="mt-3 text-sm text-muted">Class groups: {learningSetup?.classGroups.length ?? 0} · Project groups: {learningSetup?.projectGroups.length ?? 0}</p>
+                    </section>
+
+                    <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+                      <h2 className="font-display text-lg font-bold text-fg">Assign user to group</h2>
+                      <form onSubmit={submitAssignment} className="mt-4 grid gap-3">
+                        <label className="grid gap-1 text-sm font-semibold text-fg">Active account
+                          <select required value={assignmentUserId} onChange={(event) => {
+                            const id = event.target.value;
+                            setAssignmentUserId(id);
+                            const chosen = activeUsers.find((user) => user.id === id);
+                            setAssignmentRole(
+                              chosen?.role === "instructor"
+                                ? assignmentGroupType === "project"
+                                  ? "supervisor"
+                                  : "trainer"
+                                : "learner"
+                            );
+                          }} className="rounded-lg border border-line bg-surface-2 px-3 py-2">
+                            <option value="">Select an active account</option>
+                            {activeUsers.filter((user) => user.role !== "admin").map((user) => <option key={user.id} value={user.id}>{user.fullName} · {user.role}</option>)}
+                          </select>
+                        </label>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="grid gap-1 text-sm font-semibold text-fg">Cohort
+                            <select required value={assignmentCohortId} onChange={(event) => {
+                              setAssignmentCohortId(event.target.value);
+                              setAssignmentGroupId("");
+                            }} className="rounded-lg border border-line bg-surface-2 px-3 py-2">
+                              <option value="">Select a cohort</option>
+                              {learningSetup?.cohorts.map((cohort) => <option key={cohort.id} value={cohort.id}>{cohort.name}</option>)}
+                            </select>
+                          </label>
+                          <label className="grid gap-1 text-sm font-semibold text-fg">Group type
+                            <select value={assignmentGroupType} onChange={(event) => {
+                              const type = event.target.value as "class" | "project";
+                              setAssignmentGroupType(type);
+                              setAssignmentGroupId("");
+                              if (selectedAssignmentUser?.role === "instructor") {
+                                setAssignmentRole(type === "project" ? "supervisor" : "trainer");
+                              } else {
+                                setAssignmentRole("learner");
+                              }
+                            }} className="rounded-lg border border-line bg-surface-2 px-3 py-2">
+                              <option value="class">Class group</option>
+                              <option value="project">Project group</option>
+                            </select>
+                          </label>
+                        </div>
+                        <label className="grid gap-1 text-sm font-semibold text-fg">Group
+                          <select required value={assignmentGroupId} onChange={(event) => setAssignmentGroupId(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2">
+                            <option value="">Select a group</option>
+                            {assignmentGroups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+                          </select>
+                        </label>
+                        <label className="grid gap-1 text-sm font-semibold text-fg">Assignment role
+                          <select value={assignmentRole} onChange={(event) => setAssignmentRole(event.target.value as typeof assignmentRole)} className="rounded-lg border border-line bg-surface-2 px-3 py-2">
+                            {selectedAssignmentUser?.role === "learner" ? (
+                              <option value="learner">Learner</option>
+                            ) : assignmentGroupType === "class" ? (
+                              <>
+                                <option value="trainer">Trainer</option>
+                                <option value="assessor">Assessor</option>
+                              </>
+                            ) : (
+                              <>
+                                <option value="supervisor">Supervisor</option>
+                                <option value="assessor">Assessor</option>
+                              </>
+                            )}
+                          </select>
+                        </label>
+                        <label className="grid gap-1 text-sm font-semibold text-fg">Reason for assignment
+                          <input required minLength={3} value={assignmentReason} onChange={(event) => setAssignmentReason(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                        </label>
+                        <button disabled={saving || !activeUsers.length || !learningSetup?.cohorts.length} className="min-h-10 rounded-lg bg-brand px-4 py-2 text-sm font-bold text-brand-fg disabled:opacity-60">Assign group</button>
+                      </form>
+                    </section>
+                  </div>
+
+                  <section className="overflow-x-auto rounded-xl border border-line bg-surface">
+                    <h2 className="p-5 font-display text-lg font-bold text-fg">Current assignments</h2>
+                    {(learningSetup?.memberships.filter((membership) => !membership.endAt).length ?? 0) === 0 ? (
+                      <p className="px-5 pb-5 text-sm text-muted">No active group assignments yet.</p>
+                    ) : (
+                      <table className="w-full min-w-[760px] text-left text-sm">
+                        <thead className="border-y border-line text-xs uppercase tracking-wider text-muted">
+                          <tr>
+                            <th className="px-4 py-3 font-semibold">Account</th>
+                            <th className="px-4 py-3 font-semibold">Cohort</th>
+                            <th className="px-4 py-3 font-semibold">Group</th>
+                            <th className="px-4 py-3 font-semibold">Assignment</th>
+                            <th className="px-4 py-3 font-semibold">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line">
+                          {learningSetup?.memberships.filter((membership) => !membership.endAt).map((membership) => {
+                            const groupName = membership.classGroupId
+                              ? learningSetup.classGroups.find((group) => group.id === membership.classGroupId)?.name
+                              : learningSetup.projectGroups.find((group) => group.id === membership.projectGroupId)?.name;
+                            return (
+                              <tr key={membership.id}>
+                                <td className="px-4 py-3 text-fg">{membership.fullName}<p className="text-xs text-muted">{membership.email}</p></td>
+                                <td className="px-4 py-3 text-muted">{membership.cohortName ?? "—"}</td>
+                                <td className="px-4 py-3 text-muted">{groupName ?? "—"}</td>
+                                <td className="px-4 py-3 capitalize text-muted">{membership.membershipRole}</td>
+                                <td className="px-4 py-3"><button type="button" disabled={saving} onClick={() => void removeAssignment(membership.id)} className="text-sm font-bold text-bad hover:underline disabled:opacity-60">Revoke</button></td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                      )}
+                  </section>
             </div>
           )}
         </Container>
