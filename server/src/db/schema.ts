@@ -1,7 +1,10 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  jsonb,
   pgEnum,
   pgTable,
+  integer,
   text,
   timestamp,
   uniqueIndex,
@@ -11,7 +14,32 @@ import {
 const createdAt = () =>
   timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
-export const userRole = pgEnum("user_role", ["learner", "admin"]);
+export const userRole = pgEnum("user_role", ["learner", "instructor", "admin"]);
+export const accountState = pgEnum("account_state", [
+  "pending",
+  "active",
+  "suspended",
+  "rejected",
+]);
+export const cohortStatus = pgEnum("cohort_status", [
+  "draft",
+  "active",
+  "completed",
+  "archived",
+]);
+export const membershipRole = pgEnum("membership_role", [
+  "learner",
+  "trainer",
+  "assessor",
+  "supervisor",
+]);
+export const resourceKind = pgEnum("resource_kind", [
+  "document",
+  "slides",
+  "template",
+  "recording",
+  "link",
+]);
 
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -19,6 +47,137 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   fullName: text("full_name").notNull(),
   role: userRole("role").notNull().default("learner"),
+  accountState: accountState("account_state").notNull().default("pending"),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  approvedBy: uuid("approved_by"),
+  suspendedAt: timestamp("suspended_at", { withTimezone: true }),
+  suspendedBy: uuid("suspended_by"),
+  stateReason: text("state_reason"),
+  lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+export const accountInvitations = pgTable(
+  "account_invitations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    email: text("email").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    invitedBy: uuid("invited_by").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("account_invitation_email_pending_idx")
+      .on(t.email)
+      .where(sql`${t.acceptedAt} is null and ${t.revokedAt} is null`),
+  ]
+);
+
+export const courses = pgTable("courses", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  title: text("title").notNull(),
+  slug: text("slug").notNull().unique(),
+  description: text("description"),
+  status: text("status").notNull().default("draft"),
+  createdAt: createdAt(),
+});
+
+export const cohorts = pgTable("cohorts", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  courseId: uuid("course_id").notNull(),
+  name: text("name").notNull(),
+  startDate: timestamp("start_date", { withTimezone: true }).notNull(),
+  endDate: timestamp("end_date", { withTimezone: true }).notNull(),
+  timezone: text("timezone").notNull().default("Africa/Lagos"),
+  status: cohortStatus("status").notNull().default("draft"),
+  createdAt: createdAt(),
+});
+
+export const classGroups = pgTable("class_groups", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  cohortId: uuid("cohort_id").notNull(),
+  name: text("name").notNull(),
+  createdAt: createdAt(),
+});
+
+export const projectGroups = pgTable("project_groups", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  cohortId: uuid("cohort_id").notNull(),
+  name: text("name").notNull(),
+  brief: text("brief"),
+  createdAt: createdAt(),
+});
+
+export const memberships = pgTable(
+  "memberships",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").notNull(),
+    cohortId: uuid("cohort_id"),
+    classGroupId: uuid("class_group_id"),
+    projectGroupId: uuid("project_group_id"),
+    role: membershipRole("role").notNull(),
+    startAt: timestamp("start_at", { withTimezone: true }).notNull().defaultNow(),
+    endAt: timestamp("end_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("membership_user_class_active_idx")
+      .on(t.userId, t.cohortId, t.classGroupId, t.role)
+      .where(sql`${t.endAt} is null and ${t.classGroupId} is not null`),
+    uniqueIndex("membership_user_project_active_idx")
+      .on(t.userId, t.cohortId, t.projectGroupId, t.role)
+      .where(sql`${t.endAt} is null and ${t.projectGroupId} is not null`),
+  ]
+);
+
+export const auditEvents = pgTable("audit_events", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  actorId: uuid("actor_id").notNull(),
+  action: text("action").notNull(),
+  entityType: text("entity_type").notNull(),
+  entityId: uuid("entity_id"),
+  reason: text("reason"),
+  metadata: jsonb("metadata"),
+  createdAt: createdAt(),
+});
+
+export const learningResources = pgTable(
+  "learning_resources",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    resourceKey: uuid("resource_key").notNull(),
+    version: integer("version").notNull(),
+    cohortId: uuid("cohort_id").notNull(),
+    classGroupId: uuid("class_group_id"),
+    module: text("module").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    kind: resourceKind("kind").notNull(),
+    url: text("url").notNull(),
+    required: boolean("required").notNull().default(false),
+    releaseAt: timestamp("release_at", { withTimezone: true }).notNull().defaultNow(),
+    published: boolean("published").notNull().default(false),
+    changeNote: text("change_note"),
+    authorId: uuid("author_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("learning_resource_version_idx").on(t.resourceKey, t.version),
+  ]
+);
+
+export const learningAnnouncements = pgTable("learning_announcements", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  cohortId: uuid("cohort_id").notNull(),
+  classGroupId: uuid("class_group_id"),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
+  authorId: uuid("author_id").notNull(),
   createdAt: createdAt(),
 });
 

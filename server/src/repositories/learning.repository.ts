@@ -1,0 +1,193 @@
+import { and, desc, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
+import {
+  auditEvents,
+  classGroups,
+  cohorts,
+  courses,
+  getDb,
+  learningAnnouncements,
+  learningResources,
+  memberships,
+} from "../db";
+
+export async function getLearningWorkspace(
+  userId: string,
+  role: "learner" | "instructor" | "admin"
+) {
+  const now = new Date();
+  const memberRoles =
+    role === "learner"
+      ? ["learner" as const]
+      : role === "instructor"
+        ? (["trainer", "assessor"] as const)
+        : ([] as const);
+  if (memberRoles.length === 0) {
+    return { courses: [], resources: [], announcements: [] };
+  }
+  const activeMemberships = await getDb()
+    .select({
+      cohortId: memberships.cohortId,
+      classGroupId: memberships.classGroupId,
+      classGroupName: classGroups.name,
+      cohortName: cohorts.name,
+      courseTitle: courses.title,
+      startDate: cohorts.startDate,
+      endDate: cohorts.endDate,
+      cohortStatus: cohorts.status,
+      membershipRole: memberships.role,
+    })
+    .from(memberships)
+    .innerJoin(cohorts, eq(memberships.cohortId, cohorts.id))
+    .innerJoin(courses, eq(cohorts.courseId, courses.id))
+    .leftJoin(classGroups, eq(memberships.classGroupId, classGroups.id))
+    .where(
+      and(
+        eq(memberships.userId, userId),
+        inArray(memberships.role, [...memberRoles]),
+        lte(memberships.startAt, now),
+        or(isNull(memberships.endAt), gt(memberships.endAt, now))
+      )
+    );
+
+  const cohortIds = [
+    ...new Set(
+      activeMemberships
+        .map((membership) => membership.cohortId)
+        .filter((id): id is string => id !== null)
+    ),
+  ];
+  if (cohortIds.length === 0) {
+    return { courses: [], resources: [], announcements: [] };
+  }
+
+  const classGroupIds = [
+    ...new Set(
+      activeMemberships
+        .map((membership) => membership.classGroupId)
+        .filter((id): id is string => id !== null)
+    ),
+  ];
+  const resourceConditions = [inArray(learningResources.cohortId, cohortIds)];
+  if (role === "learner") {
+    resourceConditions.push(
+      eq(learningResources.published, true),
+      lte(learningResources.releaseAt, now)
+    );
+  }
+  const resourceRows = await getDb()
+    .select()
+    .from(learningResources)
+    .where(and(...resourceConditions))
+    .orderBy(desc(learningResources.version));
+
+  const accessibleResources = resourceRows.filter(
+    (resource) => resource.classGroupId === null || classGroupIds.includes(resource.classGroupId)
+  );
+  const latestResources = new Map<string, (typeof accessibleResources)[number]>();
+  for (const resource of accessibleResources) {
+    if (!latestResources.has(resource.resourceKey)) latestResources.set(resource.resourceKey, resource);
+  }
+
+  const announcementRows = await getDb()
+    .select()
+    .from(learningAnnouncements)
+    .where(
+      and(
+        inArray(learningAnnouncements.cohortId, cohortIds),
+        lte(learningAnnouncements.publishedAt, now)
+      )
+    )
+    .orderBy(desc(learningAnnouncements.publishedAt));
+
+  return {
+    courses: activeMemberships,
+    resources: [...latestResources.values()],
+    announcements: announcementRows.filter(
+      (announcement) =>
+        announcement.classGroupId === null || classGroupIds.includes(announcement.classGroupId)
+    ),
+  };
+}
+
+export async function instructorCanManageClassGroup(userId: string, classGroupId: string) {
+  const [assignment] = await getDb()
+    .select({ id: memberships.id })
+    .from(memberships)
+    .where(
+      and(
+        eq(memberships.userId, userId),
+        eq(memberships.classGroupId, classGroupId),
+        inArray(memberships.role, ["trainer", "assessor"]),
+        lte(memberships.startAt, new Date()),
+        or(isNull(memberships.endAt), gt(memberships.endAt, new Date()))
+      )
+    )
+    .limit(1);
+  return Boolean(assignment);
+}
+
+export async function getResourceVersion(resourceId: string) {
+  const [resource] = await getDb()
+    .select()
+    .from(learningResources)
+    .where(eq(learningResources.id, resourceId))
+    .limit(1);
+  return resource ?? null;
+}
+
+export async function createLearningResource(
+  input: Omit<typeof learningResources.$inferInsert, "id" | "resourceKey" | "version">,
+  resourceKey: string
+) {
+  const [resource] = await getDb()
+    .insert(learningResources)
+    .values({ ...input, resourceKey, version: 1 })
+    .returning();
+  await getDb().insert(auditEvents).values({
+    actorId: input.authorId,
+    action: "learning_resource.created",
+    entityType: "learning_resource",
+    entityId: resource.id,
+  });
+  return resource;
+}
+
+export async function createLearningResourceVersion(
+  previous: typeof learningResources.$inferSelect,
+  changeNote: string | undefined,
+  url: string
+) {
+  const [latest] = await getDb()
+    .select({ version: learningResources.version })
+    .from(learningResources)
+    .where(eq(learningResources.resourceKey, previous.resourceKey))
+    .orderBy(desc(learningResources.version))
+    .limit(1);
+  const [resource] = await getDb()
+    .insert(learningResources)
+    .values({
+      resourceKey: previous.resourceKey,
+      version: (latest?.version ?? previous.version) + 1,
+      cohortId: previous.cohortId,
+      classGroupId: previous.classGroupId,
+      module: previous.module,
+      title: previous.title,
+      description: previous.description,
+      kind: previous.kind,
+      url,
+      required: previous.required,
+      releaseAt: previous.releaseAt,
+      published: previous.published,
+      changeNote: changeNote ?? null,
+      authorId: previous.authorId,
+    })
+    .returning();
+  await getDb().insert(auditEvents).values({
+    actorId: previous.authorId,
+    action: "learning_resource.version_created",
+    entityType: "learning_resource",
+    entityId: resource.id,
+    metadata: { resourceKey: previous.resourceKey, version: resource.version },
+  });
+  return resource;
+}

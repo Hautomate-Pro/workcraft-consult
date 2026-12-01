@@ -14,6 +14,10 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       res.status(401).json({ error: "Please sign in." });
       return;
     }
+    if (user.accountState !== "active") {
+      res.status(403).json({ error: "This account is not active." });
+      return;
+    }
     res.locals.user = user;
     next();
   } catch (err) {

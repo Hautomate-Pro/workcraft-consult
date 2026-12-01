@@ -1,12 +1,67 @@
 import type { NextFunction, Request, Response } from "express";
+import { hash } from "bcryptjs";
+import { getDb, users } from "../db";
+import { findInvitation, registerInvitedUser } from "../repositories/invitation.repository";
 import {
   authenticate,
   COOKIE_NAME,
   cookieOptions,
   signSession,
 } from "../services/auth.service";
-import { loginSchema } from "../types/schemas";
+import { loginSchema, registrationSchema } from "../types/schemas";
 import { parseBody } from "../utils/http";
+
+export async function register(req: Request, res: Response, next: NextFunction) {
+  const data = parseBody(registrationSchema, req, res);
+  if (!data) return;
+  try {
+    const passwordHash = await hash(data.password, 12);
+    if (data.invitationToken) {
+      const created = await registerInvitedUser({
+        token: data.invitationToken,
+        email: data.email,
+        fullName: data.fullName,
+        passwordHash,
+      });
+      if (!created) {
+        res.status(400).json({
+          error: "This invitation is invalid, expired, already used, or does not match your email.",
+        });
+        return;
+      }
+    } else {
+      await getDb()
+        .insert(users)
+        .values({
+          fullName: data.fullName,
+          email: data.email,
+          passwordHash,
+        })
+        .onConflictDoNothing({ target: users.email });
+    }
+    res.status(202).json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getInvitation(req: Request, res: Response, next: NextFunction) {
+  const token = req.params.token;
+  if (!/^[a-f0-9]{64}$/i.test(token)) {
+    res.status(404).json({ error: "Invitation not found or no longer available." });
+    return;
+  }
+  try {
+    const invitation = await findInvitation(token);
+    if (!invitation) {
+      res.status(404).json({ error: "Invitation not found or no longer available." });
+      return;
+    }
+    res.json({ invitation });
+  } catch (err) {
+    next(err);
+  }
+}
 
 export async function login(req: Request, res: Response, next: NextFunction) {
   const data = parseBody(loginSchema, req, res);

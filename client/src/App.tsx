@@ -8,8 +8,10 @@ import { ContactPage } from "./pages/ContactPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { FAQPage } from "./pages/FAQPage";
 import { HomePage } from "./pages/HomePage";
+import { InstructorResourcesPage } from "./pages/InstructorResourcesPage";
 import { LearnerPortalPage } from "./pages/LearnerPortalPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { RegisterAccountPage } from "./pages/RegisterAccountPage";
 import { RegisterInterestPage } from "./pages/RegisterInterestPage";
 import { ServicesPage } from "./pages/ServicesPage";
 import { TrainingPage } from "./pages/TrainingPage";
@@ -32,6 +34,7 @@ export default function App() {
         <Route path="/faq" element={<FAQPage />} />
         <Route path="/contact" element={<ContactPage />} />
         <Route path="/register-interest" element={<RegisterInterestPage />} />
+        <Route path="/register" element={<RegisterAccountPage />} />
         <Route path="/learner-portal" element={<LearnerPortalPage />} />
         <Route
           path="/dashboard"
@@ -46,6 +49,14 @@ export default function App() {
           element={
             <RequireAuth role="admin">
               <AdminPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/instructor/resources"
+          element={
+            <RequireAuth role="instructor">
+              <InstructorResourcesPage />
             </RequireAuth>
           }
         />

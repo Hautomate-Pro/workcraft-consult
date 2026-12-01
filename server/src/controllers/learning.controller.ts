@@ -1,0 +1,139 @@
+import type { NextFunction, Request, Response } from "express";
+import { z } from "zod";
+import { getDb, classGroups, cohorts } from "../db";
+import { and, eq } from "drizzle-orm";
+import {
+  createLearningResource,
+  createLearningResourceVersion,
+  getLearningWorkspace,
+  getResourceVersion,
+  instructorCanManageClassGroup,
+} from "../repositories/learning.repository";
+
+const resourceBody = z.object({
+  cohortId: z.string().uuid(),
+  classGroupId: z.string().uuid().optional().nullable(),
+  module: z.string().trim().min(1).max(120),
+  title: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(2000).optional(),
+  kind: z.enum(["document", "slides", "template", "recording", "link"]),
+  url: z.string().url().max(2048).refine((value) => /^https?:\/\//i.test(value)),
+  required: z.boolean().default(false),
+  releaseAt: z.string().datetime().optional(),
+  published: z.boolean().default(false),
+});
+
+const versionBody = z.object({
+  url: z.string().url().max(2048).refine((value) => /^https?:\/\//i.test(value)),
+  changeNote: z.string().trim().max(1000).optional(),
+});
+
+export async function getWorkspace(_req: Request, res: Response, next: NextFunction) {
+  try {
+    res.json({
+      workspace: await getLearningWorkspace(
+        res.locals.user.id,
+        res.locals.user.role
+      ),
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function createResource(req: Request, res: Response, next: NextFunction) {
+  const parsed = resourceBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Please check the resource details and try again." });
+    return;
+  }
+
+  const actor = res.locals.user;
+  const { cohortId, classGroupId, releaseAt, ...fields } = parsed.data;
+  try {
+    const [cohort] = await getDb()
+      .select({ id: cohorts.id })
+      .from(cohorts)
+      .where(eq(cohorts.id, cohortId))
+      .limit(1);
+    if (!cohort) {
+      res.status(404).json({ error: "Cohort not found." });
+      return;
+    }
+
+    if (classGroupId) {
+      const [group] = await getDb()
+        .select({ id: classGroups.id })
+        .from(classGroups)
+        .where(and(eq(classGroups.id, classGroupId), eq(classGroups.cohortId, cohortId)))
+        .limit(1);
+      if (!group) {
+        res.status(400).json({ error: "The class group does not belong to this cohort." });
+        return;
+      }
+    }
+
+    if (actor.role === "instructor") {
+      if (
+        !classGroupId ||
+        !(await instructorCanManageClassGroup(actor.id, classGroupId))
+      ) {
+        res.status(403).json({ error: "You can only manage resources for assigned class groups." });
+        return;
+      }
+    }
+
+    const resource = await createLearningResource(
+      {
+        ...fields,
+        cohortId,
+        classGroupId: classGroupId ?? null,
+        description: fields.description ?? null,
+        releaseAt: releaseAt ? new Date(releaseAt) : new Date(),
+        authorId: actor.id,
+      },
+      crypto.randomUUID()
+    );
+    res.status(201).json({ resource });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function createResourceVersion(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  const id = z.string().uuid().safeParse(req.params.id);
+  const parsed = versionBody.safeParse(req.body);
+  if (!id.success || !parsed.success) {
+    res.status(400).json({ error: "Please check the resource version details and try again." });
+    return;
+  }
+
+  try {
+    const previous = await getResourceVersion(id.data);
+    if (!previous) {
+      res.status(404).json({ error: "Resource not found." });
+      return;
+    }
+    const actor = res.locals.user;
+    if (
+      actor.role === "instructor" &&
+      (!previous.classGroupId ||
+        !(await instructorCanManageClassGroup(actor.id, previous.classGroupId)))
+    ) {
+      res.status(403).json({ error: "You can only manage resources for assigned class groups." });
+      return;
+    }
+    const resource = await createLearningResourceVersion(
+      { ...previous, authorId: actor.id },
+      parsed.data.changeNote,
+      parsed.data.url
+    );
+    res.status(201).json({ resource });
+  } catch (error) {
+    next(error);
+  }
+}

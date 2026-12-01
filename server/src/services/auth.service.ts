@@ -8,8 +8,15 @@ import { getDb, users } from "../db";
 export const COOKIE_NAME = "wc_session";
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
 
-export type Role = "learner" | "admin";
-export type SessionUser = { id: string; email: string; fullName: string; role: Role };
+export type Role = "learner" | "instructor" | "admin";
+export type AccountState = "pending" | "active" | "suspended" | "rejected";
+export type SessionUser = {
+  id: string;
+  email: string;
+  fullName: string;
+  role: Role;
+  accountState: AccountState;
+};
 
 export const cookieOptions = {
   httpOnly: true,
@@ -29,13 +36,21 @@ function secret(): string {
 }
 
 function toSessionUser(u: typeof users.$inferSelect): SessionUser {
-  return { id: u.id, email: u.email, fullName: u.fullName, role: u.role };
+  return {
+    id: u.id,
+    email: u.email,
+    fullName: u.fullName,
+    role: u.role,
+    accountState: u.accountState,
+  };
 }
 
 export async function authenticate(email: string, password: string): Promise<SessionUser | null> {
   const [user] = await getDb().select().from(users).where(eq(users.email, email)).limit(1);
   const ok = await compare(password, user?.passwordHash ?? (await getDummyHash()));
-  return user && ok ? toSessionUser(user) : null;
+  if (!user || !ok || user.accountState !== "active") return null;
+  await getDb().update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
+  return toSessionUser({ ...user, lastLoginAt: new Date() });
 }
 
 export async function findUserById(id: string): Promise<SessionUser | null> {
@@ -53,7 +68,7 @@ export function verifySession(token: string): { sub: string; role: Role } | null
     if (
       typeof payload === "object" &&
       typeof payload.sub === "string" &&
-      (payload.role === "learner" || payload.role === "admin")
+      (payload.role === "learner" || payload.role === "instructor" || payload.role === "admin")
     ) {
       return { sub: payload.sub, role: payload.role };
     }

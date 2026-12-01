@@ -1,9 +1,22 @@
 import { Router } from "express";
 import {
   exportInterestCsv,
+  getInvitations,
+  deleteMembership,
   getInterest,
+  getLearningSetup,
   getMessages,
+  getUsers,
   updateMessage,
+  updateUserState,
+  updateUserRole,
+  postClassGroup,
+  postCohort,
+  postCourse,
+  postMembership,
+  postProjectGroup,
+  postInvitation,
+  patchInvitationRevoke,
 } from "../controllers/admin.controller";
 import { requireAuth, requireRole } from "../middlewares/auth";
 
@@ -14,5 +27,18 @@ router.get("/interest", getInterest);
 router.get("/interest.csv", exportInterestCsv);
 router.get("/messages", getMessages);
 router.patch("/messages/:id", updateMessage);
+router.get("/users", getUsers);
+router.patch("/users/:id/state", updateUserState);
+router.patch("/users/:id/role", updateUserRole);
+router.get("/invitations", getInvitations);
+router.post("/invitations", postInvitation);
+router.patch("/invitations/:id/revoke", patchInvitationRevoke);
+router.get("/learning-setup", getLearningSetup);
+router.post("/courses", postCourse);
+router.post("/cohorts", postCohort);
+router.post("/cohorts/:id/class-groups", postClassGroup);
+router.post("/cohorts/:id/project-groups", postProjectGroup);
+router.post("/memberships", postMembership);
+router.delete("/memberships/:id", deleteMembership);
 
 export default router;

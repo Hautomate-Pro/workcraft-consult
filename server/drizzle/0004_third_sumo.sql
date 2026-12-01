@@ -1,0 +1,3 @@
+DROP INDEX "membership_user_group_active_idx";--> statement-breakpoint
+CREATE UNIQUE INDEX "membership_user_class_active_idx" ON "memberships" USING btree ("user_id","cohort_id","class_group_id","role") WHERE "memberships"."end_at" is null and "memberships"."class_group_id" is not null;--> statement-breakpoint
+CREATE UNIQUE INDEX "membership_user_project_active_idx" ON "memberships" USING btree ("user_id","cohort_id","project_group_id","role") WHERE "memberships"."end_at" is null and "memberships"."project_group_id" is not null;

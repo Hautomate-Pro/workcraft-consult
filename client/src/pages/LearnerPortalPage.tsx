@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Navigate } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { Container } from "../components/Container";
 import { FormField } from "../components/FormField";
 import { PageHero } from "../components/PageHero";
@@ -39,7 +39,15 @@ export function LearnerPortalPage() {
   }
 
   // Already signed in (or just signed in): go to the right area.
-  if (user) return <Navigate to={user.role === "admin" ? "/admin" : "/dashboard"} replace />;
+  if (user) {
+    const destination =
+      user.role === "admin"
+        ? "/admin"
+        : user.role === "instructor"
+          ? "/instructor/resources"
+          : "/dashboard";
+    return <Navigate to={destination} replace />;
+  }
 
   return (
     <>
@@ -75,6 +83,12 @@ export function LearnerPortalPage() {
             <button type="submit" disabled={status === "sending"} className="mt-6 inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-brand px-5 py-2.5 text-sm font-bold text-brand-fg transition hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:opacity-60">
               {status === "sending" ? formContent.sending : formContent.signIn}
             </button>
+            <p className="mt-5 text-center text-sm text-muted">
+              {portalContent.registrationPrompt}{" "}
+              <Link to="/register" className="font-semibold text-accent underline-offset-4 hover:underline">
+                {formContent.createAccount}
+              </Link>
+            </p>
           </form>
         </Container>
       </section>
