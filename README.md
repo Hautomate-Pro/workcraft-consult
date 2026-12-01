@@ -143,3 +143,5 @@ Use `db:migrate` for a controlled migration workflow. Use `db:push` for local sc
 - Confirm Neon migrations are applied.
 - Verify login, registration, contact submission, and admin pages.
 - Enable HTTPS and confirm Vercel SSL status.
+
+## 
