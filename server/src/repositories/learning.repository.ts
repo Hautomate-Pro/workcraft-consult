@@ -8,6 +8,7 @@ import {
   learningAnnouncements,
   learningResources,
   memberships,
+  users,
 } from "../db";
 
 export async function getLearningWorkspace(
@@ -214,4 +215,26 @@ export async function createLearningAnnouncement(input: {
     },
   });
   return announcement;
+}
+
+export async function getLearningAnnouncementRecipients(
+  cohortId: string,
+  classGroupId: string | null
+): Promise<string[]> {
+  const now = new Date();
+  const conditions = [
+    eq(memberships.cohortId, cohortId),
+    eq(memberships.role, "learner"),
+    eq(users.accountState, "active"),
+    lte(memberships.startAt, now),
+    or(isNull(memberships.endAt), gt(memberships.endAt, now)),
+  ];
+  if (classGroupId) conditions.push(eq(memberships.classGroupId, classGroupId));
+
+  const rows = await getDb()
+    .selectDistinct({ email: users.email })
+    .from(memberships)
+    .innerJoin(users, eq(memberships.userId, users.id))
+    .where(and(...conditions));
+  return rows.map((row) => row.email);
 }

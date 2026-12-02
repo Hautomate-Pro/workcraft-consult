@@ -198,18 +198,26 @@ export function AdminPage() {
 
   function submitAnnouncement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void runLearningMutation(async () => {
-      await createLearningAnnouncement({
-        cohortId: announcementCohortId,
-        ...(announcementClassGroupId ? { classGroupId: announcementClassGroupId } : {}),
-        title: announcementTitle,
-        body: announcementBody,
-      });
-      setAnnouncementTitle("");
-      setAnnouncementBody("");
-      setAnnouncementClassGroupId("");
-      setNotice("Announcement published to the learner workspace.");
-    });
+    setSaving(true);
+    setError("");
+    setNotice("");
+    void createLearningAnnouncement({
+      cohortId: announcementCohortId,
+      ...(announcementClassGroupId ? { classGroupId: announcementClassGroupId } : {}),
+      title: announcementTitle,
+      body: announcementBody,
+    })
+      .then((result) => {
+        setAnnouncementTitle("");
+        setAnnouncementBody("");
+        setAnnouncementClassGroupId("");
+        setNotice(result.notificationMessage);
+        setNoticeTone(result.notificationStatus === "sent" ? "success" : "warning");
+      })
+      .catch((reason: unknown) => {
+        setError(reason instanceof Error ? reason.message : "Could not publish this announcement.");
+      })
+      .finally(() => setSaving(false));
   }
 
   async function removeAssignment(id: string) {
@@ -649,7 +657,7 @@ export function AdminPage() {
                   <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
                     <h2 className="font-display text-lg font-bold text-fg">Publish an announcement</h2>
                     <p className="mt-2 text-sm text-muted">
-                      Leave the class group blank to publish to the entire cohort.
+                      Leave the class group blank to publish to the entire cohort. Active learners in the audience are emailed.
                     </p>
                     <form onSubmit={submitAnnouncement} className="mt-4 grid gap-3">
                       <div className="grid gap-3 sm:grid-cols-2">

@@ -76,7 +76,7 @@ The Vite development server proxies `/api` requests to the Express server.
 
 ## Learning announcements
 
-Admins can publish announcements to an entire cohort or a class group. Instructors can publish to class groups they are assigned to. Published announcements appear in learners' dashboards immediately; announcement email notifications are not yet enabled.
+Admins can publish announcements to an entire cohort or a class group. Instructors can publish to class groups they are assigned to. Published announcements appear in learners' dashboards immediately and trigger individual email notifications for active learners assigned to that audience. Recipient addresses are sent as separate messages. Personal mentions are not supported yet.
 
 ## Build and type-check
 
@@ -103,12 +103,12 @@ npm run typecheck
 | `ADMIN_EMAIL` | Initial admin email |
 | `ADMIN_PASSWORD` | Initial admin password with at least 12 characters |
 | `ADMIN_NAME` | Initial admin display name |
-| `RESEND_API_KEY` | Resend API key for invitations and account status notifications |
+| `RESEND_API_KEY` | Resend API key for invitations, account status notifications, and announcement alerts |
 | `RESEND_FROM_EMAIL` | Sender address on a domain verified in Resend |
 
 Configure the variables for the Production environment. Redeploy after changing them.
 
-Invitation and account status emails use Resend. Account status notifications are sent when an account becomes active, suspended, or rejected; they do not include the administrator's internal reason. Its Free plan currently includes 3,000 transactional emails per month, with a 100-per-day limit. Verify the sender domain in Resend before setting `RESEND_FROM_EMAIL`. If the Resend variables are not configured, admins can still copy and share invitation links manually, and the admin panel will tell them to notify affected users directly after an account status change.
+Invitation, account status, and announcement emails use Resend. Account status notifications are sent when an account becomes active, suspended, or rejected; they do not include the administrator's internal reason. Announcement alerts go only to active learners assigned to the selected cohort or class group, with one message per recipient so email addresses aren't exposed to other learners. Resend's Free plan currently includes 3,000 transactional emails per month, with a 100-per-day limit; each announcement recipient counts toward that limit. Verify the sender domain in Resend before setting `RESEND_FROM_EMAIL`. If the Resend variables are not configured, admins can still copy and share invitation links manually, and the admin panel will tell them to notify affected users directly after an account status change.
 
 The root `vercel.json` routes `/api/*` to the Express service and all other paths to the Vite client. Production database migrations and the admin seed should be run with the production `DATABASE_URL` before or during deployment.
 

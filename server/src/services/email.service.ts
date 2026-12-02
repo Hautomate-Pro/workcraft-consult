@@ -13,6 +13,12 @@ type AccountStateEmailInput = {
 };
 
 type EmailDeliveryResult = { status: "sent" | "not_configured" };
+type AnnouncementEmailInput = {
+  announcementId: string;
+  title: string;
+  body: string;
+  recipientEmails: string[];
+};
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => {
@@ -58,6 +64,45 @@ async function sendEmail(input: {
     throw new Error(`Resend rejected the email (HTTP ${response.status}).`);
   }
   return { status: "sent" };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+async function sendAnnouncementBatch(
+  messages: Array<{
+    from: string;
+    to: string[];
+    subject: string;
+    text: string;
+    html: string;
+  }>,
+  idempotencyKey: string
+): Promise<void> {
+  const response = await fetch("https://api.resend.com/emails/batch", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.RESEND_API_KEY}`,
+      "Content-Type": "application/json",
+      "Idempotency-Key": idempotencyKey,
+    },
+    body: JSON.stringify(messages),
+    signal: AbortSignal.timeout(10_000),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Resend rejected an announcement email batch (HTTP ${response.status}).`);
+  }
+  const result: unknown = await response.json();
+  if (
+    !isRecord(result) ||
+    !Array.isArray(result.data) ||
+    result.data.length !== messages.length ||
+    result.data.some((item) => !isRecord(item) || typeof item.id !== "string")
+  ) {
+    throw new Error("Resend returned an incomplete announcement email batch response.");
+  }
 }
 
 export async function sendInvitationEmail(
@@ -132,4 +177,47 @@ export async function sendAccountStateEmail(
     email: input.email,
     ...message,
   });
+}
+
+export async function sendLearningAnnouncementEmails(
+  input: AnnouncementEmailInput
+): Promise<EmailDeliveryResult> {
+  if (!env.RESEND_API_KEY) return { status: "not_configured" };
+  if (!env.RESEND_FROM_EMAIL) {
+    throw new Error("RESEND_FROM_EMAIL must be configured before sending email.");
+  }
+
+  const portalUrl = new URL("/learner-portal", env.CLIENT_ORIGIN).toString();
+  const safeTitle = escapeHtml(input.title);
+  const safeBody = escapeHtml(input.body).replace(/\r?\n/g, "<br>");
+  const safePortalUrl = escapeHtml(portalUrl);
+  const subject = input.title.replace(/\s+/g, " ").trim().slice(0, 200);
+  const messages = input.recipientEmails.map((email) => ({
+    from: `Workcraft Consult <${env.RESEND_FROM_EMAIL}>`,
+    to: [email],
+    subject: `New announcement: ${subject}`,
+    text: [
+      "A new announcement has been posted to your Workcraft Consult learning workspace.",
+      "",
+      input.title,
+      "",
+      input.body,
+      "",
+      `View your learning workspace: ${portalUrl}`,
+    ].join("\n"),
+    html: [
+      "<p>A new announcement has been posted to your Workcraft Consult learning workspace.</p>",
+      `<h2>${safeTitle}</h2>`,
+      `<p>${safeBody}</p>`,
+      `<p><a href="${safePortalUrl}">View your learning workspace</a></p>`,
+    ].join(""),
+  }));
+
+  for (let offset = 0, batchIndex = 0; offset < messages.length; offset += 100, batchIndex += 1) {
+    await sendAnnouncementBatch(
+      messages.slice(offset, offset + 100),
+      `announcement-${input.announcementId}-${batchIndex}`
+    );
+  }
+  return { status: "sent" };
 }

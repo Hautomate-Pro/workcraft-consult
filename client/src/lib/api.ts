@@ -475,16 +475,44 @@ export const createLearningResource = (payload: {
   published: boolean;
 }) => request("/api/learning/resources", { method: "POST", body: JSON.stringify(payload) });
 
-export const createLearningAnnouncement = (payload: {
+export type LearningAnnouncementNotificationStatus =
+  | "sent"
+  | "not_configured"
+  | "failed"
+  | "no_recipients";
+
+export async function createLearningAnnouncement(payload: {
   cohortId: string;
   classGroupId?: string;
   title: string;
   body: string;
-}) =>
-  request("/api/learning/announcements", {
+}): Promise<{
+  notificationStatus: LearningAnnouncementNotificationStatus;
+  notificationMessage: string;
+  recipientCount: number;
+}> {
+  const result = await request("/api/learning/announcements", {
     method: "POST",
     body: JSON.stringify(payload),
   });
+  if (
+    (result.notificationStatus === "sent" ||
+      result.notificationStatus === "not_configured" ||
+      result.notificationStatus === "failed" ||
+      result.notificationStatus === "no_recipients") &&
+    typeof result.notificationMessage === "string" &&
+    typeof result.recipientCount === "number" &&
+    Number.isInteger(result.recipientCount) &&
+    result.recipientCount >= 0
+  ) {
+    return {
+      notificationStatus: result.notificationStatus,
+      notificationMessage: result.notificationMessage,
+      recipientCount: result.recipientCount,
+    };
+  }
+  throw new ApiError(500, "The server returned an unexpected response. Please try again.");
+}
 
 export const createLearningResourceVersion = (
   id: string,
