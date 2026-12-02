@@ -1,4 +1,4 @@
-import { Download, Mail, Search } from "lucide-react";
+import { Copy, Download, Mail, Search } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Container } from "../components/Container";
 import { PageHero } from "../components/PageHero";
@@ -8,6 +8,7 @@ import {
   fetchLearningSetup,
   fetchInterest,
   fetchMessages,
+  createAccountInvitation,
   createClassGroup,
   createCohort,
   createCourse,
@@ -59,6 +60,8 @@ export function AdminPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [noticeTone, setNoticeTone] = useState<"success" | "warning">("success");
+  const [interestInviteLink, setInterestInviteLink] = useState("");
+  const [invitingInterestEmail, setInvitingInterestEmail] = useState("");
   const [query, setQuery] = useState("");
   const [courseTitle, setCourseTitle] = useState("");
   const [courseSlug, setCourseSlug] = useState("");
@@ -306,6 +309,41 @@ export function AdminPage() {
     }
   }
 
+  async function inviteInterestSignup(email: string) {
+    if (!window.confirm(`Send a learner portal invitation to ${email}?`)) return;
+    setInvitingInterestEmail(email);
+    setError("");
+    setNotice("");
+    setInterestInviteLink("");
+    try {
+      const result = await createAccountInvitation(email);
+      setNotice(
+        `${result.invitation.email}: ${result.deliveryMessage} The invitation expires ${formatDate(result.invitation.expiresAt)}.`
+      );
+      setNoticeTone(result.deliveryStatus === "sent" ? "success" : "warning");
+      if (result.deliveryStatus !== "sent") {
+        setInterestInviteLink(
+          `${window.location.origin}/register?invite=${encodeURIComponent(result.token)}`
+        );
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not create the learner invitation.");
+    } finally {
+      setInvitingInterestEmail("");
+    }
+  }
+
+  async function copyInterestInviteLink() {
+    try {
+      await navigator.clipboard.writeText(interestInviteLink);
+      setNotice("Invitation link copied. Share it directly with the interested person.");
+      setNoticeTone("success");
+      setError("");
+    } catch {
+      setError("Could not copy the invitation link. Select and copy the link manually.");
+    }
+  }
+
   const tabClass = (active: boolean) =>
     `inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
       active ? "bg-brand text-brand-fg" : "border border-line bg-surface text-fg hover:bg-surface-2"
@@ -313,12 +351,12 @@ export function AdminPage() {
 
   return (
     <>
-      <PageHero eyebrow="Admin" title="Sign-ups and messages" description="Everyone who registered interest, and everything sent through the contact form." />
+      <PageHero eyebrow="Admin" title="Interest sign-ups and messages" description="People who registered interest in a programme, and messages sent through the contact form." />
       <section className="bg-bg py-10 sm:py-14">
         <Container>
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" aria-pressed={tab === "signups"} onClick={() => setTab("signups")} className={tabClass(tab === "signups")}>
-              Sign-ups ({interest.length})
+              Interest sign-ups ({interest.length})
             </button>
             <button type="button" aria-pressed={tab === "messages"} onClick={() => setTab("messages")} className={tabClass(tab === "messages")}>
               Messages ({messages.length})
@@ -354,14 +392,34 @@ export function AdminPage() {
               {notice}
             </p>
           )}
+          {interestInviteLink && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <input
+                aria-label="Invitation link for interested person"
+                readOnly
+                value={interestInviteLink}
+                className="min-w-64 flex-1 rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg"
+              />
+              <button
+                type="button"
+                onClick={() => void copyInterestInviteLink()}
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line bg-surface-2 px-4 py-2 text-sm font-bold text-fg hover:bg-surface"
+              >
+                <Copy size={15} aria-hidden="true" /> Copy invitation link
+              </button>
+            </div>
+          )}
 
           {loading ? (
             <p role="status" className="py-16 text-center text-sm text-muted">Loading…</p>
           ) : tab === "signups" ? (
             <div className="mt-6">
+              <p className="mb-4 text-sm text-muted">
+                These are programme-interest submissions, not learner accounts. Invite someone here to create an account; after they accept, you can approve and assign them under Accounts.
+              </p>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <label className="relative block w-full max-w-sm">
-                  <span className="sr-only">Search sign-ups</span>
+                  <span className="sr-only">Search interest sign-ups</span>
                   <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
                   <input
                     type="search"
@@ -385,15 +443,16 @@ export function AdminPage() {
                 </p>
               ) : (
                 <div className="mt-4 overflow-x-auto rounded-xl border border-line bg-surface">
-                  <table className="w-full min-w-[720px] text-left text-sm">
+                  <table className="w-full min-w-[920px] text-left text-sm">
                     <thead className="border-b border-line text-xs uppercase tracking-wider text-muted">
                       <tr>
                         <th scope="col" className="px-4 py-3 font-semibold">Name</th>
                         <th scope="col" className="px-4 py-3 font-semibold">Email</th>
                         <th scope="col" className="px-4 py-3 font-semibold">Phone</th>
                         <th scope="col" className="px-4 py-3 font-semibold">Location</th>
-                        <th scope="col" className="px-4 py-3 font-semibold">Role</th>
+                        <th scope="col" className="px-4 py-3 font-semibold">Current role</th>
                         <th scope="col" className="px-4 py-3 font-semibold">Registered</th>
+                        <th scope="col" className="px-4 py-3 font-semibold">Learner account</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line">
@@ -410,6 +469,26 @@ export function AdminPage() {
                           <td className="px-4 py-3 text-muted">{row.location ?? "—"}</td>
                           <td className="px-4 py-3 text-muted">{row.currentRole ?? "—"}</td>
                           <td className="whitespace-nowrap px-4 py-3 text-muted">{formatDate(row.createdAt)}</td>
+                          <td className="px-4 py-3">
+                            {users.some((user) => user.email.toLowerCase() === row.email.toLowerCase()) ? (
+                              <button
+                                type="button"
+                                onClick={() => setTab("users")}
+                                className="text-sm font-bold text-accent hover:underline"
+                              >
+                                Manage account
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={Boolean(invitingInterestEmail)}
+                                onClick={() => void inviteInterestSignup(row.email)}
+                                className="text-sm font-bold text-accent hover:underline disabled:opacity-60"
+                              >
+                                {invitingInterestEmail === row.email ? "Sending invitation…" : "Invite to learner portal"}
+                              </button>
+                            )}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
