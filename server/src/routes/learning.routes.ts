@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   createResource,
   createResourceVersion,
+  createAnnouncement,
   getWorkspace,
 } from "../controllers/learning.controller";
 import { requireAuth } from "../middlewares/auth";
@@ -24,5 +25,12 @@ router.post("/resources/:id/versions", (req, res, next) => {
   }
   next();
 }, createResourceVersion);
+router.post("/announcements", (req, res, next) => {
+  if (res.locals.user?.role !== "admin" && res.locals.user?.role !== "instructor") {
+    res.status(403).json({ error: "You do not have access to this." });
+    return;
+  }
+  next();
+}, createAnnouncement);
 
 export default router;

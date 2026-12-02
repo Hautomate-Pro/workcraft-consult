@@ -191,3 +191,27 @@ export async function createLearningResourceVersion(
   });
   return resource;
 }
+
+export async function createLearningAnnouncement(input: {
+  cohortId: string;
+  classGroupId: string | null;
+  title: string;
+  body: string;
+  authorId: string;
+}) {
+  const [announcement] = await getDb()
+    .insert(learningAnnouncements)
+    .values(input)
+    .returning();
+  await getDb().insert(auditEvents).values({
+    actorId: input.authorId,
+    action: "learning_announcement.published",
+    entityType: "learning_announcement",
+    entityId: announcement.id,
+    metadata: {
+      cohortId: input.cohortId,
+      classGroupId: input.classGroupId,
+    },
+  });
+  return announcement;
+}

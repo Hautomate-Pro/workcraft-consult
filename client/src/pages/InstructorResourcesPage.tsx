@@ -3,6 +3,7 @@ import { Container } from "../components/Container";
 import { PageHero } from "../components/PageHero";
 import {
   createLearningResource,
+  createLearningAnnouncement,
   createLearningResourceVersion,
   fetchLearningWorkspace,
   type LearningResourceKind,
@@ -26,6 +27,9 @@ export function InstructorResourcesPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [classGroupId, setClassGroupId] = useState("");
+  const [announcementClassGroupId, setAnnouncementClassGroupId] = useState("");
+  const [announcementTitle, setAnnouncementTitle] = useState("");
+  const [announcementBody, setAnnouncementBody] = useState("");
   const [module, setModule] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -137,12 +141,40 @@ export function InstructorResourcesPage() {
     }
   }
 
+  async function submitAnnouncement(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const group = assignedGroups.find((item) => item.id === announcementClassGroupId);
+    if (!group) {
+      setError("Select one of your assigned class groups.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      await createLearningAnnouncement({
+        cohortId: group.cohortId,
+        classGroupId: group.id,
+        title: announcementTitle,
+        body: announcementBody,
+      });
+      await loadWorkspace();
+      setAnnouncementTitle("");
+      setAnnouncementBody("");
+      setMessage("Announcement published to the learner workspace.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not publish this announcement.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <>
       <PageHero
         eyebrow="Instructor workspace"
         title="Course resources"
-        description="Publish and version learning materials for your assigned class groups."
+        description="Manage learning materials and announcements for your assigned class groups."
       />
       <section className="bg-bg py-10 sm:py-14">
         <Container className="max-w-5xl">
@@ -201,6 +233,55 @@ export function InstructorResourcesPage() {
               </section>
 
               <div className="space-y-6">
+                <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+                  <h2 className="font-display text-lg font-bold text-fg">Publish an announcement</h2>
+                  {assignedGroups.length === 0 ? (
+                    <p className="mt-3 text-sm text-muted">No class groups are assigned to your instructor account yet.</p>
+                  ) : (
+                    <form onSubmit={submitAnnouncement} className="mt-4 grid gap-3">
+                      <label className="grid gap-1 text-sm font-semibold text-fg">Assigned class group
+                        <select
+                          required
+                          value={announcementClassGroupId}
+                          onChange={(event) => setAnnouncementClassGroupId(event.target.value)}
+                          className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+                        >
+                          <option value="">Select a group</option>
+                          {assignedGroups.map((group) => (
+                            <option key={group.id} value={group.id}>{group.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="grid gap-1 text-sm font-semibold text-fg">Title
+                        <input
+                          required
+                          minLength={2}
+                          maxLength={200}
+                          value={announcementTitle}
+                          onChange={(event) => setAnnouncementTitle(event.target.value)}
+                          className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+                        />
+                      </label>
+                      <label className="grid gap-1 text-sm font-semibold text-fg">Message
+                        <textarea
+                          required
+                          maxLength={5000}
+                          rows={4}
+                          value={announcementBody}
+                          onChange={(event) => setAnnouncementBody(event.target.value)}
+                          className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+                        />
+                      </label>
+                      <button
+                        disabled={saving}
+                        className="min-h-10 rounded-lg bg-brand px-4 py-2 text-sm font-bold text-brand-fg disabled:opacity-60"
+                      >
+                        Publish announcement
+                      </button>
+                    </form>
+                  )}
+                </section>
+
                 <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
                   <h2 className="font-display text-lg font-bold text-fg">Create a new version</h2>
                   <form onSubmit={submitVersion} className="mt-4 grid gap-3">

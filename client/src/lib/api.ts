@@ -475,6 +475,17 @@ export const createLearningResource = (payload: {
   published: boolean;
 }) => request("/api/learning/resources", { method: "POST", body: JSON.stringify(payload) });
 
+export const createLearningAnnouncement = (payload: {
+  cohortId: string;
+  classGroupId?: string;
+  title: string;
+  body: string;
+}) =>
+  request("/api/learning/announcements", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
 export const createLearningResourceVersion = (
   id: string,
   payload: { url: string; changeNote?: string }
