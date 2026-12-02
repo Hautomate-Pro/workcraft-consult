@@ -18,9 +18,19 @@ const schema = z.object({
   CLIENT_ORIGIN: z.string().default("http://localhost:5173"),
   DATABASE_URL: optional(z.string()),
   JWT_SECRET: optional(z.string().min(32, "JWT_SECRET must be at least 32 characters")),
+  RESEND_API_KEY: optional(z.string().min(1)),
+  RESEND_FROM_EMAIL: optional(z.string().email()),
   ADMIN_EMAIL: optional(z.string().email()),
   ADMIN_PASSWORD: optional(z.string()),
   ADMIN_NAME: optional(z.string()),
 });
 
-export const env = schema.parse(process.env);
+export const env = schema.superRefine((values, context) => {
+  if (values.RESEND_API_KEY && !values.RESEND_FROM_EMAIL) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["RESEND_FROM_EMAIL"],
+      message: "RESEND_FROM_EMAIL is required when RESEND_API_KEY is set.",
+    });
+  }
+}).parse(process.env);
