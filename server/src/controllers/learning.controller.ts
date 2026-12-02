@@ -6,10 +6,12 @@ import {
   createLearningResource,
   createLearningResourceVersion,
   createLearningAnnouncement,
+  getLearningAnnouncementRecipients,
   getLearningWorkspace,
   getResourceVersion,
   instructorCanManageClassGroup,
 } from "../repositories/learning.repository";
+import { sendLearningAnnouncementEmails } from "../services/email.service";
 
 const resourceBody = z.object({
   cohortId: z.string().uuid(),
@@ -194,7 +196,45 @@ export async function createAnnouncement(req: Request, res: Response, next: Next
       classGroupId: classGroupId ?? null,
       authorId: actor.id,
     });
-    res.status(201).json({ announcement });
+
+    let notificationStatus: "sent" | "not_configured" | "failed" | "no_recipients";
+    let recipientCount = 0;
+    try {
+      const recipients = await getLearningAnnouncementRecipients(
+        cohortId,
+        classGroupId ?? null
+      );
+      recipientCount = recipients.length;
+      if (recipientCount === 0) {
+        notificationStatus = "no_recipients";
+      } else {
+        const delivery = await sendLearningAnnouncementEmails({
+          announcementId: announcement.id,
+          title: announcement.title,
+          body: announcement.body,
+          recipientEmails: recipients,
+        });
+        notificationStatus = delivery.status;
+      }
+    } catch (error) {
+      console.error("Announcement email delivery failed.", error);
+      notificationStatus = "failed";
+    }
+
+    const notificationMessage =
+      notificationStatus === "sent"
+        ? `Announcement published and emailed to ${recipientCount} learner${recipientCount === 1 ? "" : "s"}.`
+        : notificationStatus === "not_configured"
+          ? "Announcement published, but email is not configured. Learners can still read it in their workspace."
+          : notificationStatus === "failed"
+            ? "Announcement published, but one or more email batches failed. Some learners may already have received the email; all can read it in their workspace."
+            : "Announcement published; no active learners are assigned to that audience.";
+    res.status(201).json({
+      announcement,
+      notificationStatus,
+      notificationMessage,
+      recipientCount,
+    });
   } catch (error) {
     next(error);
   }

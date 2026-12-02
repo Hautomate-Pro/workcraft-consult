@@ -26,6 +26,7 @@ export function InstructorResourcesPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [messageTone, setMessageTone] = useState<"success" | "warning">("success");
   const [classGroupId, setClassGroupId] = useState("");
   const [announcementClassGroupId, setAnnouncementClassGroupId] = useState("");
   const [announcementTitle, setAnnouncementTitle] = useState("");
@@ -109,6 +110,7 @@ export function InstructorResourcesPage() {
       setRequired(false);
       setPublished(false);
       setMessage("Resource saved.");
+      setMessageTone("success");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save this resource.");
     } finally {
@@ -134,6 +136,7 @@ export function InstructorResourcesPage() {
       setVersionUrl("");
       setChangeNote("");
       setMessage("New resource version saved.");
+      setMessageTone("success");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save this version.");
     } finally {
@@ -152,16 +155,16 @@ export function InstructorResourcesPage() {
     setError("");
     setMessage("");
     try {
-      await createLearningAnnouncement({
+      const result = await createLearningAnnouncement({
         cohortId: group.cohortId,
         classGroupId: group.id,
         title: announcementTitle,
         body: announcementBody,
       });
-      await loadWorkspace();
       setAnnouncementTitle("");
       setAnnouncementBody("");
-      setMessage("Announcement published to the learner workspace.");
+      setMessage(result.notificationMessage);
+      setMessageTone(result.notificationStatus === "sent" ? "success" : "warning");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not publish this announcement.");
     } finally {
@@ -179,7 +182,18 @@ export function InstructorResourcesPage() {
       <section className="bg-bg py-10 sm:py-14">
         <Container className="max-w-5xl">
           {error && <p role="alert" className="mb-5 rounded-lg border border-bad/30 bg-surface p-3 text-sm text-bad">{error}</p>}
-          {message && <p role="status" className="mb-5 rounded-lg border border-line bg-surface p-3 text-sm text-fg">{message}</p>}
+          {message && (
+            <p
+              role={messageTone === "warning" ? "alert" : "status"}
+              className={`mb-5 rounded-lg border p-3 text-sm ${
+                messageTone === "success"
+                  ? "border-line bg-surface text-fg"
+                  : "border-bad/30 bg-surface text-bad"
+              }`}
+            >
+              {message}
+            </p>
+          )}
           {loading ? (
             <p role="status" className="py-16 text-center text-sm text-muted">Loading assigned groups…</p>
           ) : (
@@ -235,6 +249,7 @@ export function InstructorResourcesPage() {
               <div className="space-y-6">
                 <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
                   <h2 className="font-display text-lg font-bold text-fg">Publish an announcement</h2>
+                  <p className="mt-2 text-sm text-muted">Active learners in the selected class group will receive an email alert.</p>
                   {assignedGroups.length === 0 ? (
                     <p className="mt-3 text-sm text-muted">No class groups are assigned to your instructor account yet.</p>
                   ) : (
