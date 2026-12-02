@@ -104,7 +104,7 @@ npm run typecheck
 
 Configure the variables for the Production environment. Redeploy after changing them.
 
-Invitation emails use Resend. Its Free plan currently includes 3,000 transactional emails per month, with a 100-per-day limit. Verify the sender domain in Resend before setting `RESEND_FROM_EMAIL`. If the Resend variables are not configured, admins can still copy and share invitation links manually.
+Invitation and account status emails use Resend. Account status notifications are sent when an account becomes active, suspended, or rejected; they do not include the administrator's internal reason. Its Free plan currently includes 3,000 transactional emails per month, with a 100-per-day limit. Verify the sender domain in Resend before setting `RESEND_FROM_EMAIL`. If the Resend variables are not configured, admins can still copy and share invitation links manually, and the admin panel will tell them to notify affected users directly after an account status change.
 
 The root `vercel.json` routes `/api/*` to the Express service and all other paths to the Vite client. Production database migrations and the admin seed should be run with the production `DATABASE_URL` before or during deployment.
 

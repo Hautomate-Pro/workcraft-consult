@@ -63,7 +63,23 @@ export async function setUserAccountState(
   userId: string,
   accountState: "pending" | "active" | "suspended" | "rejected",
   reason: string
-): Promise<boolean> {
+): Promise<{
+  email: string;
+  fullName: string;
+  previousState: "pending" | "active" | "suspended" | "rejected";
+  accountState: "pending" | "active" | "suspended" | "rejected";
+} | null> {
+  const [user] = await getDb()
+    .select({
+      email: users.email,
+      fullName: users.fullName,
+      accountState: users.accountState,
+    })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!user) return null;
+
   const now = new Date();
   const rows = await getDb()
     .update(users)
@@ -77,7 +93,7 @@ export async function setUserAccountState(
     .where(eq(users.id, userId))
     .returning({ id: users.id });
 
-  if (rows.length === 0) return false;
+  if (rows.length === 0) return null;
   await getDb().insert(auditEvents).values({
     actorId,
     action: `account.${accountState}`,
@@ -85,7 +101,12 @@ export async function setUserAccountState(
     entityId: userId,
     reason,
   });
-  return true;
+  return {
+    email: user.email,
+    fullName: user.fullName,
+    previousState: user.accountState,
+    accountState,
+  };
 }
 
 export function listCohorts() {

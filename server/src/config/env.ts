@@ -15,7 +15,7 @@ const optional = <T extends z.ZodTypeAny>(s: T) =>
 const schema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   PORT: z.coerce.number().default(4000),
-  CLIENT_ORIGIN: z.string().default("http://localhost:5173"),
+  CLIENT_ORIGIN: z.string().url().default("http://localhost:5173"),
   DATABASE_URL: optional(z.string()),
   JWT_SECRET: optional(z.string().min(32, "JWT_SECRET must be at least 32 characters")),
   RESEND_API_KEY: optional(z.string().min(1)),

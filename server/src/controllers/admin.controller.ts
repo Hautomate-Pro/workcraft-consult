@@ -22,7 +22,7 @@ import {
   listInvitations,
   revokeInvitation,
 } from "../repositories/invitation.repository";
-import { sendInvitationEmail } from "../services/email.service";
+import { sendAccountStateEmail, sendInvitationEmail } from "../services/email.service";
 
 const statusBody = z.object({ status: z.enum(["new", "read", "replied"]) });
 const idParam = z.string().uuid();
@@ -174,17 +174,45 @@ export async function updateUserState(req: Request, res: Response, next: NextFun
 
   try {
     const actorId = res.locals.user.id as string;
-    const found = await setUserAccountState(
+    const updated = await setUserAccountState(
       actorId,
       id.data,
       body.data.accountState,
       body.data.reason
     );
-    if (!found) {
+    if (!updated) {
       res.status(404).json({ error: "User not found." });
       return;
     }
-    res.json({ ok: true });
+
+    let notificationStatus: "sent" | "not_configured" | "failed" | "not_applicable" =
+      "not_applicable";
+    if (
+      updated.previousState !== updated.accountState &&
+      updated.accountState !== "pending"
+    ) {
+      try {
+        const delivery = await sendAccountStateEmail({
+          email: updated.email,
+          fullName: updated.fullName,
+          accountState: updated.accountState,
+        });
+        notificationStatus = delivery.status;
+      } catch (error) {
+        console.error("Account status email delivery failed.", error);
+        notificationStatus = "failed";
+      }
+    }
+
+    const notificationMessage =
+      notificationStatus === "sent"
+        ? "Account updated and notification email sent."
+        : notificationStatus === "not_configured"
+          ? "Account updated, but email is not configured. Please notify the user manually."
+          : notificationStatus === "failed"
+            ? "Account updated, but the notification email failed. Please notify the user manually."
+            : "Account updated; no notification email was needed.";
+    res.json({ ok: true, notificationStatus, notificationMessage });
   } catch (err) {
     next(err);
   }

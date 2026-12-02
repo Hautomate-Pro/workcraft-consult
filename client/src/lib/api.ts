@@ -353,17 +353,36 @@ export async function fetchUsers(): Promise<AdminUserRow[]> {
   return Array.isArray(result.items) ? (result.items as AdminUserRow[]) : [];
 }
 
-export const updateUserState = (
+export type AccountStateNotificationStatus =
+  | "sent"
+  | "not_configured"
+  | "failed"
+  | "not_applicable";
+
+export async function updateUserState(
   id: string,
   accountState: AccountState,
   reason: string
-) =>
-  expectOk(
-    request(`/api/admin/users/${id}/state`, {
-      method: "PATCH",
-      body: JSON.stringify({ accountState, reason }),
-    })
-  );
+): Promise<{ notificationStatus: AccountStateNotificationStatus; notificationMessage: string }> {
+  const result = await request(`/api/admin/users/${id}/state`, {
+    method: "PATCH",
+    body: JSON.stringify({ accountState, reason }),
+  });
+  if (
+    result.ok === true &&
+    (result.notificationStatus === "sent" ||
+      result.notificationStatus === "not_configured" ||
+      result.notificationStatus === "failed" ||
+      result.notificationStatus === "not_applicable") &&
+    typeof result.notificationMessage === "string"
+  ) {
+    return {
+      notificationStatus: result.notificationStatus,
+      notificationMessage: result.notificationMessage,
+    };
+  }
+  throw new ApiError(500, "The server returned an unexpected response. Please try again.");
+}
 
 export const updateUserRole = (id: string, role: Role, reason: string) =>
   expectOk(

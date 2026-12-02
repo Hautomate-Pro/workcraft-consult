@@ -56,6 +56,8 @@ export function AdminPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [noticeTone, setNoticeTone] = useState<"success" | "warning">("success");
   const [query, setQuery] = useState("");
   const [courseTitle, setCourseTitle] = useState("");
   const [courseSlug, setCourseSlug] = useState("");
@@ -211,13 +213,18 @@ export function AdminPage() {
     if (!reason?.trim()) return;
     const previous = users;
     setError("");
+    setNotice("");
     setUsers((current) =>
       current.map((user) =>
         user.id === id ? { ...user, accountState, stateReason: reason.trim() } : user
       )
     );
     try {
-      await updateUserState(id, accountState, reason.trim());
+      const result = await updateUserState(id, accountState, reason.trim());
+      if (result.notificationStatus !== "not_applicable") {
+        setNotice(result.notificationMessage);
+        setNoticeTone(result.notificationStatus === "sent" ? "success" : "warning");
+      }
     } catch (err) {
       setUsers(previous);
       setError(err instanceof Error ? err.message : "Could not update that account.");
@@ -272,6 +279,18 @@ export function AdminPage() {
           {error && (
             <p role="alert" className="mt-5 rounded-lg border border-bad/30 bg-surface-2 p-3 text-sm text-bad">
               {error}
+            </p>
+          )}
+          {notice && (
+            <p
+              role={noticeTone === "warning" ? "alert" : "status"}
+              className={`mt-5 rounded-lg border p-3 text-sm ${
+                noticeTone === "success"
+                  ? "border-ok/30 bg-surface-2 text-ok"
+                  : "border-bad/30 bg-surface-2 text-bad"
+              }`}
+            >
+              {notice}
             </p>
           )}
 
