@@ -19,6 +19,7 @@ export function AdminInvitationsPanel() {
   const [email, setEmail] = useState("");
   const [createdLink, setCreatedLink] = useState("");
   const [notice, setNotice] = useState("");
+  const [noticeTone, setNoticeTone] = useState<"success" | "warning" | "error">("success");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -54,7 +55,16 @@ export function AdminInvitationsPanel() {
       const result = await createAccountInvitation(email.trim());
       setCreatedLink(`${window.location.origin}/register?invite=${encodeURIComponent(result.token)}`);
       setEmail("");
-      setNotice(`Invitation created for ${result.invitation.email}. Share this link before ${formatDate(result.invitation.expiresAt)}.`);
+      setNotice(
+        `${result.invitation.email}: ${result.deliveryMessage} The invitation expires ${formatDate(result.invitation.expiresAt)}.`
+      );
+      setNoticeTone(
+        result.deliveryStatus === "sent"
+          ? "success"
+          : result.deliveryStatus === "failed"
+            ? "error"
+            : "warning"
+      );
       await refreshInvitations();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The invitation could not be created.");
@@ -67,6 +77,8 @@ export function AdminInvitationsPanel() {
     try {
       await navigator.clipboard.writeText(createdLink);
       setNotice("Invitation link copied. Share it directly with the invited learner.");
+      setNoticeTone("success");
+      setError("");
     } catch {
       setError("Could not copy the invitation link. Select and copy the link manually.");
     }
@@ -81,6 +93,7 @@ export function AdminInvitationsPanel() {
       await revokeAccountInvitation(id, reason.trim());
       await refreshInvitations();
       setNotice("Invitation revoked.");
+      setNoticeTone("success");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The invitation could not be revoked.");
     } finally {
@@ -98,7 +111,7 @@ export function AdminInvitationsPanel() {
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <h2 className="font-display text-lg font-bold text-fg">Issue learner invitation</h2>
         <p className="mt-2 text-sm text-muted">
-          The link is bound to the email address, works once, and expires after 7 days. Email delivery is not configured yet, so share the generated link securely.
+          Invitations are bound to the invitee’s email, work once, and expire after 7 days. If email delivery is unavailable, you can copy and share the link securely.
         </p>
         <form onSubmit={submitInvitation} className="mt-4 flex flex-wrap items-end gap-3">
           <label className="grid min-w-64 flex-1 gap-1 text-sm font-semibold text-fg">
@@ -137,7 +150,14 @@ export function AdminInvitationsPanel() {
             </button>
           </div>
         )}
-        {notice && <p role="status" className="mt-3 text-sm text-ok">{notice}</p>}
+        {notice && (
+          <p
+            role={noticeTone === "error" ? "alert" : "status"}
+            className={`mt-3 text-sm ${noticeTone === "success" ? "text-ok" : noticeTone === "error" ? "text-bad" : "text-muted"}`}
+          >
+            {notice}
+          </p>
+        )}
       </section>
 
       <section className="overflow-x-auto rounded-xl border border-line bg-surface">

@@ -22,6 +22,7 @@ import {
   listInvitations,
   revokeInvitation,
 } from "../repositories/invitation.repository";
+import { sendInvitationEmail } from "../services/email.service";
 
 const statusBody = z.object({ status: z.enum(["new", "read", "replied"]) });
 const idParam = z.string().uuid();
@@ -386,7 +387,26 @@ export async function postInvitation(req: Request, res: Response, next: NextFunc
       res.status(409).json({ error: message });
       return;
     }
-    res.status(201).json(result);
+    let deliveryStatus: "sent" | "not_configured" | "failed";
+    try {
+      const delivery = await sendInvitationEmail({
+        email: result.invitation.email,
+        token: result.token,
+        expiresAt: result.invitation.expiresAt,
+      });
+      deliveryStatus = delivery.status;
+    } catch (error) {
+      console.error("Invitation email delivery failed.", error);
+      deliveryStatus = "failed";
+    }
+
+    const deliveryMessage =
+      deliveryStatus === "sent"
+        ? "Invitation email sent."
+        : deliveryStatus === "not_configured"
+          ? "Email delivery is not configured; copy and share the invitation link manually."
+          : "Invitation created, but the email could not be sent. Copy and share the invitation link manually.";
+    res.status(201).json({ ...result, deliveryStatus, deliveryMessage });
   } catch (error) {
     next(error);
   }

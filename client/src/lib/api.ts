@@ -263,6 +263,8 @@ export async function fetchAccountInvitations(): Promise<AccountInvitationRow[]>
 export async function createAccountInvitation(email: string): Promise<{
   invitation: Pick<AccountInvitationRow, "id" | "email" | "expiresAt">;
   token: string;
+  deliveryStatus: "sent" | "not_configured" | "failed";
+  deliveryMessage: string;
 }> {
   const result = await postJson("/api/admin/invitations", { email });
   if (
@@ -270,7 +272,11 @@ export async function createAccountInvitation(email: string): Promise<{
     typeof result.invitation.id === "string" &&
     typeof result.invitation.email === "string" &&
     typeof result.invitation.expiresAt === "string" &&
-    typeof result.token === "string"
+    typeof result.token === "string" &&
+    (result.deliveryStatus === "sent" ||
+      result.deliveryStatus === "not_configured" ||
+      result.deliveryStatus === "failed") &&
+    typeof result.deliveryMessage === "string"
   ) {
     return {
       invitation: {
@@ -279,6 +285,8 @@ export async function createAccountInvitation(email: string): Promise<{
         expiresAt: result.invitation.expiresAt,
       },
       token: result.token,
+      deliveryStatus: result.deliveryStatus,
+      deliveryMessage: result.deliveryMessage,
     };
   }
   throw new ApiError(500, "The server returned an unexpected response. Please try again.");

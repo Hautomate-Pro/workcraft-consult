@@ -36,6 +36,8 @@ JWT_SECRET=replace-with-a-random-secret-at-least-32-characters
 ADMIN_EMAIL=admin@example.com
 ADMIN_PASSWORD=replace-with-a-password-at-least-12-characters
 ADMIN_NAME=Administrator
+RESEND_API_KEY=
+RESEND_FROM_EMAIL=
 ```
 
 Generate a JWT secret with PowerShell:
@@ -97,8 +99,12 @@ npm run typecheck
 | `ADMIN_EMAIL` | Initial admin email |
 | `ADMIN_PASSWORD` | Initial admin password with at least 12 characters |
 | `ADMIN_NAME` | Initial admin display name |
+| `RESEND_API_KEY` | Resend API key for transactional invitations |
+| `RESEND_FROM_EMAIL` | Sender address on a domain verified in Resend |
 
 Configure the variables for the Production environment. Redeploy after changing them.
+
+Invitation emails use Resend. Its Free plan currently includes 3,000 transactional emails per month, with a 100-per-day limit. Verify the sender domain in Resend before setting `RESEND_FROM_EMAIL`. If the Resend variables are not configured, admins can still copy and share invitation links manually.
 
 The root `vercel.json` routes `/api/*` to the Express service and all other paths to the Vite client. Production database migrations and the admin seed should be run with the production `DATABASE_URL` before or during deployment.
 
