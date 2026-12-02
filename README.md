@@ -54,8 +54,10 @@ Generate and apply migrations if schema changes are made:
 
 ```powershell
 npm run db:generate -w server
-npm run db:push -w server
+npm run db:migrate -w server
 ```
+
+The migration command connects to the `DATABASE_URL` in the repository `.env`. Confirm it points to the intended database first; it applies every generated migration that is still pending.
 
 Create or update the initial admin account:
 
@@ -77,6 +79,12 @@ The Vite development server proxies `/api` requests to the Express server.
 ## Learning announcements
 
 Admins can publish announcements to an entire cohort or a class group. Instructors can publish to class groups they are assigned to. Published announcements appear in learners' dashboards immediately and trigger individual email notifications for active learners assigned to that audience. Mentioned learners receive a personal alert instead of the standard audience email, and see a "Mentioned you" badge in their dashboard. Mention selections are limited to active learners in the chosen audience. Recipient addresses are sent as separate messages.
+
+## Project submissions and instructor review
+
+Learners assigned to a project group can submit a project title, written summary, and hosted project link from their dashboard. They can update the submission until it is approved. Instructors assigned to that project group as a supervisor or assessor can review the learner's work, request a revision with feedback, or approve it. Project work is submitted individually; the platform stores the link and summary, not uploaded files.
+
+The project submission workflow requires the generated Drizzle migration that creates `project_submissions` and its status enum. Apply the migration to the intended database before deploying this feature.
 
 ## Build and type-check
 

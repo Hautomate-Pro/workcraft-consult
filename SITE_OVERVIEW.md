@@ -49,6 +49,8 @@ The header provides desktop and mobile navigation. Anonymous visitors see the Le
 - Admin and learner role separation
 - Admin views for interest registrations and contact messages
 - CSV export for interest registrations
+- Learner project submissions with hosted links and written summaries
+- Assigned instructor review, revision requests and approval feedback
 - Database-backed form submission and rate limiting
 - Vercel routing for the public client and API
 
@@ -106,7 +108,6 @@ The header provides desktop and mobile navigation. Anonymous visitors see the Le
 - Payments or invoices
 - Scheduled email campaigns
 - Course modules and downloadable resources
-- Assignment submission and instructor feedback
 - Attendance and progress tracking
 - Certificates and portfolio records
 - More detailed admin search, filtering and export
@@ -127,7 +128,7 @@ Public visitors can submit general enquiries. Submissions are stored in the data
 
 ### Learner accounts
 
-Learner accounts are currently authenticated server-side. The learner dashboard should later contain cohort-specific sessions, resources and assignments.
+Learner accounts are authenticated server-side. The dashboard shows cohort resources and announcements, plus project group briefs and individual project submissions. Instructors assigned to a project group as a supervisor or assessor can review submissions and request revisions or approve them.
 
 ### Admin accounts
 

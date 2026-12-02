@@ -8,8 +8,14 @@ import {
   createLearningAnnouncement,
   getLearningAnnouncementRecipients,
   getLearningWorkspace,
+  getProjectSubmission,
+  getProjectSubmissionForLearner,
   getResourceVersion,
+  instructorCanReviewProjectGroup,
   instructorCanManageClassGroup,
+  learnerCanSubmitProject,
+  reviewProjectSubmission as saveProjectReview,
+  saveProjectSubmission,
 } from "../repositories/learning.repository";
 import { sendLearningAnnouncementEmails } from "../services/email.service";
 
@@ -39,6 +45,23 @@ const announcementBody = z.object({
   mentionedUserIds: z.array(z.string().uuid()).max(100).default([])
     .transform((ids) => [...new Set(ids)]),
 });
+
+const projectSubmissionBody = z.object({
+  projectGroupId: z.string().uuid(),
+  title: z.string().trim().min(2).max(200),
+  summary: z.string().trim().min(1).max(5000),
+  url: z.string().url().max(2048).refine((value) => /^https?:\/\//i.test(value)),
+});
+
+const projectReviewBody = z
+  .object({
+    status: z.enum(["revision_requested", "approved"]),
+    feedback: z.string().trim().max(5000).optional(),
+  })
+  .refine(
+    (value) => value.status !== "revision_requested" || Boolean(value.feedback),
+    { message: "Feedback is required when requesting a revision." }
+  );
 
 export async function getWorkspace(_req: Request, res: Response, next: NextFunction) {
   try {
@@ -250,6 +273,101 @@ export async function createAnnouncement(req: Request, res: Response, next: Next
       recipientCount,
       mentionedCount,
     });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function createProjectSubmission(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  if (res.locals.user.role !== "learner") {
+    res.status(403).json({ error: "Only learners can submit project work." });
+    return;
+  }
+  const parsed = projectSubmissionBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Please provide a title, summary and valid project link." });
+    return;
+  }
+
+  const learnerId = res.locals.user.id;
+  try {
+    const { projectGroupId, ...fields } = parsed.data;
+    if (!(await learnerCanSubmitProject(learnerId, projectGroupId))) {
+      res.status(403).json({ error: "You are not assigned to this project group." });
+      return;
+    }
+
+    const existing = await getProjectSubmissionForLearner(projectGroupId, learnerId);
+    if (existing?.status === "approved") {
+      res.status(409).json({
+        error: "This submission has been approved. Contact your instructor if it needs to be reopened.",
+      });
+      return;
+    }
+
+    const submission = await saveProjectSubmission({
+      ...fields,
+      projectGroupId,
+      learnerId,
+    });
+    res.status(201).json({ submission });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function reviewProjectSubmissionController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  if (res.locals.user.role !== "instructor") {
+    res.status(403).json({ error: "Only assigned instructors can review project work." });
+    return;
+  }
+  const id = z.string().uuid().safeParse(req.params.id);
+  const parsed = projectReviewBody.safeParse(req.body);
+  if (!id.success || !parsed.success) {
+    res.status(400).json({
+      error: "Choose an outcome and provide feedback when requesting a revision.",
+    });
+    return;
+  }
+
+  const reviewerId = res.locals.user.id;
+  try {
+    const submission = await getProjectSubmission(id.data);
+    if (!submission) {
+      res.status(404).json({ error: "Project submission not found." });
+      return;
+    }
+    if (
+      !(await instructorCanReviewProjectGroup(
+        reviewerId,
+        submission.projectGroupId
+      ))
+    ) {
+      res.status(403).json({
+        error: "You can only review submissions for project groups assigned to you.",
+      });
+      return;
+    }
+
+    const reviewed = await saveProjectReview({
+      id: submission.id,
+      reviewerId,
+      status: parsed.data.status,
+      feedback: parsed.data.feedback || null,
+    });
+    if (!reviewed) {
+      res.status(404).json({ error: "Project submission not found." });
+      return;
+    }
+    res.json({ submission: reviewed });
   } catch (error) {
     next(error);
   }

@@ -50,6 +50,13 @@
       "when": 1796214772199,
       "tag": "0006_hesitant_moon_knight",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796220471440,
+      "tag": "0007_greedy_pretty_boy",
+      "breakpoints": true
     }
   ]
 }

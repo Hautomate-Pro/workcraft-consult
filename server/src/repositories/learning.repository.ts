@@ -8,6 +8,8 @@ import {
   learningAnnouncements,
   learningResources,
   memberships,
+  projectGroups,
+  projectSubmissions,
   users,
 } from "../db";
 
@@ -20,16 +22,25 @@ export async function getLearningWorkspace(
     role === "learner"
       ? ["learner" as const]
       : role === "instructor"
-        ? (["trainer", "assessor"] as const)
+        ? (["trainer", "assessor", "supervisor"] as const)
         : ([] as const);
   if (memberRoles.length === 0) {
-    return { courses: [], resources: [], announcements: [], groupLearners: [] };
+    return {
+      courses: [],
+      resources: [],
+      announcements: [],
+      groupLearners: [],
+      projectGroups: [],
+      projectSubmissions: [],
+    };
   }
   const activeMemberships = await getDb()
     .select({
       cohortId: memberships.cohortId,
       classGroupId: memberships.classGroupId,
+      projectGroupId: memberships.projectGroupId,
       classGroupName: classGroups.name,
+      projectGroupName: projectGroups.name,
       cohortName: cohorts.name,
       courseTitle: courses.title,
       startDate: cohorts.startDate,
@@ -41,6 +52,7 @@ export async function getLearningWorkspace(
     .innerJoin(cohorts, eq(memberships.cohortId, cohorts.id))
     .innerJoin(courses, eq(cohorts.courseId, courses.id))
     .leftJoin(classGroups, eq(memberships.classGroupId, classGroups.id))
+    .leftJoin(projectGroups, eq(memberships.projectGroupId, projectGroups.id))
     .where(
       and(
         eq(memberships.userId, userId),
@@ -58,9 +70,23 @@ export async function getLearningWorkspace(
     ),
   ];
   if (cohortIds.length === 0) {
-    return { courses: [], resources: [], announcements: [], groupLearners: [] };
+    return {
+      courses: [],
+      resources: [],
+      announcements: [],
+      groupLearners: [],
+      projectGroups: [],
+      projectSubmissions: [],
+    };
   }
 
+  const projectGroupIds = [
+    ...new Set(
+      activeMemberships
+        .map((membership) => membership.projectGroupId)
+        .filter((id): id is string => id !== null)
+    ),
+  ];
   const classGroupIds = [
     ...new Set(
       activeMemberships
@@ -126,6 +152,49 @@ export async function getLearningWorkspace(
           )
           .orderBy(asc(users.fullName), asc(users.email))
       : [];
+  const projectGroupRows =
+    projectGroupIds.length > 0
+      ? await getDb()
+          .select({
+            id: projectGroups.id,
+            cohortId: projectGroups.cohortId,
+            cohortName: cohorts.name,
+            name: projectGroups.name,
+            brief: projectGroups.brief,
+          })
+          .from(projectGroups)
+          .innerJoin(cohorts, eq(projectGroups.cohortId, cohorts.id))
+          .where(inArray(projectGroups.id, projectGroupIds))
+          .orderBy(asc(projectGroups.name))
+      : [];
+  const projectSubmissionRows =
+    projectGroupIds.length > 0
+      ? await getDb()
+          .select({
+            id: projectSubmissions.id,
+            projectGroupId: projectSubmissions.projectGroupId,
+            projectGroupName: projectGroups.name,
+            learnerId: projectSubmissions.learnerId,
+            learnerName: users.fullName,
+            title: projectSubmissions.title,
+            summary: projectSubmissions.summary,
+            url: projectSubmissions.url,
+            status: projectSubmissions.status,
+            reviewerFeedback: projectSubmissions.reviewerFeedback,
+            reviewedAt: projectSubmissions.reviewedAt,
+            submittedAt: projectSubmissions.submittedAt,
+          })
+          .from(projectSubmissions)
+          .innerJoin(projectGroups, eq(projectSubmissions.projectGroupId, projectGroups.id))
+          .innerJoin(users, eq(projectSubmissions.learnerId, users.id))
+          .where(
+            and(
+              inArray(projectSubmissions.projectGroupId, projectGroupIds),
+              ...(role === "learner" ? [eq(projectSubmissions.learnerId, userId)] : [])
+            )
+          )
+          .orderBy(desc(projectSubmissions.submittedAt))
+      : [];
 
   return {
     courses: activeMemberships,
@@ -141,7 +210,134 @@ export async function getLearningWorkspace(
       mentioned: announcement.mentionedUserIds.includes(userId),
     })),
     groupLearners,
+    projectGroups: projectGroupRows,
+    projectSubmissions: projectSubmissionRows,
   };
+}
+
+export async function learnerCanSubmitProject(userId: string, projectGroupId: string) {
+  const now = new Date();
+  const [membership] = await getDb()
+    .select({ id: memberships.id })
+    .from(memberships)
+    .where(
+      and(
+        eq(memberships.userId, userId),
+        eq(memberships.projectGroupId, projectGroupId),
+        eq(memberships.role, "learner"),
+        lte(memberships.startAt, now),
+        or(isNull(memberships.endAt), gt(memberships.endAt, now))
+      )
+    )
+    .limit(1);
+  return Boolean(membership);
+}
+
+export async function getProjectSubmissionForLearner(
+  projectGroupId: string,
+  learnerId: string
+) {
+  const [submission] = await getDb()
+    .select()
+    .from(projectSubmissions)
+    .where(
+      and(
+        eq(projectSubmissions.projectGroupId, projectGroupId),
+        eq(projectSubmissions.learnerId, learnerId)
+      )
+    )
+    .limit(1);
+  return submission ?? null;
+}
+
+export async function saveProjectSubmission(input: {
+  projectGroupId: string;
+  learnerId: string;
+  title: string;
+  summary: string;
+  url: string;
+}) {
+  const [submission] = await getDb()
+    .insert(projectSubmissions)
+    .values(input)
+    .onConflictDoUpdate({
+      target: [projectSubmissions.projectGroupId, projectSubmissions.learnerId],
+      set: {
+        title: input.title,
+        summary: input.summary,
+        url: input.url,
+        status: "submitted",
+        reviewerFeedback: null,
+        reviewedBy: null,
+        reviewedAt: null,
+        submittedAt: new Date(),
+      },
+    })
+    .returning();
+  await getDb().insert(auditEvents).values({
+    actorId: input.learnerId,
+    action: "project_submission.submitted",
+    entityType: "project_submission",
+    entityId: submission.id,
+    metadata: { projectGroupId: input.projectGroupId },
+  });
+  return submission;
+}
+
+export async function getProjectSubmission(id: string) {
+  const [submission] = await getDb()
+    .select()
+    .from(projectSubmissions)
+    .where(eq(projectSubmissions.id, id))
+    .limit(1);
+  return submission ?? null;
+}
+
+export async function instructorCanReviewProjectGroup(
+  userId: string,
+  projectGroupId: string
+) {
+  const now = new Date();
+  const [assignment] = await getDb()
+    .select({ id: memberships.id })
+    .from(memberships)
+    .where(
+      and(
+        eq(memberships.userId, userId),
+        eq(memberships.projectGroupId, projectGroupId),
+        inArray(memberships.role, ["supervisor", "assessor"]),
+        lte(memberships.startAt, now),
+        or(isNull(memberships.endAt), gt(memberships.endAt, now))
+      )
+    )
+    .limit(1);
+  return Boolean(assignment);
+}
+
+export async function reviewProjectSubmission(input: {
+  id: string;
+  reviewerId: string;
+  status: "revision_requested" | "approved";
+  feedback: string | null;
+}) {
+  const [submission] = await getDb()
+    .update(projectSubmissions)
+    .set({
+      status: input.status,
+      reviewerFeedback: input.feedback,
+      reviewedBy: input.reviewerId,
+      reviewedAt: new Date(),
+    })
+    .where(eq(projectSubmissions.id, input.id))
+    .returning();
+  if (!submission) return null;
+  await getDb().insert(auditEvents).values({
+    actorId: input.reviewerId,
+    action: `project_submission.${input.status}`,
+    entityType: "project_submission",
+    entityId: submission.id,
+  });
+  return submission;
 }
 
 export async function instructorCanManageClassGroup(userId: string, classGroupId: string) {
