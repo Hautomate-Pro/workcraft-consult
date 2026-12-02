@@ -105,6 +105,14 @@ export type LearningWorkspace = {
     body: string;
     publishedAt: string;
     createdAt: string;
+    mentioned: boolean;
+  }>;
+  groupLearners: Array<{
+    userId: string;
+    fullName: string;
+    email: string;
+    cohortId: string | null;
+    classGroupId: string | null;
   }>;
 };
 
@@ -398,7 +406,8 @@ export async function fetchLearningWorkspace(): Promise<LearningWorkspace> {
     !isRecord(result.workspace) ||
     !Array.isArray(result.workspace.courses) ||
     !Array.isArray(result.workspace.resources) ||
-    !Array.isArray(result.workspace.announcements)
+    !Array.isArray(result.workspace.announcements) ||
+    !Array.isArray(result.workspace.groupLearners)
   ) {
     throw new ApiError(500, "The server returned an unexpected response. Please try again.");
   }
@@ -484,12 +493,14 @@ export type LearningAnnouncementNotificationStatus =
 export async function createLearningAnnouncement(payload: {
   cohortId: string;
   classGroupId?: string;
+  mentionedUserIds?: string[];
   title: string;
   body: string;
 }): Promise<{
   notificationStatus: LearningAnnouncementNotificationStatus;
   notificationMessage: string;
   recipientCount: number;
+  mentionedCount: number;
 }> {
   const result = await request("/api/learning/announcements", {
     method: "POST",
@@ -503,12 +514,16 @@ export async function createLearningAnnouncement(payload: {
     typeof result.notificationMessage === "string" &&
     typeof result.recipientCount === "number" &&
     Number.isInteger(result.recipientCount) &&
-    result.recipientCount >= 0
+    result.recipientCount >= 0 &&
+    typeof result.mentionedCount === "number" &&
+    Number.isInteger(result.mentionedCount) &&
+    result.mentionedCount >= 0
   ) {
     return {
       notificationStatus: result.notificationStatus,
       notificationMessage: result.notificationMessage,
       recipientCount: result.recipientCount,
+      mentionedCount: result.mentionedCount,
     };
   }
   throw new ApiError(500, "The server returned an unexpected response. Please try again.");

@@ -36,6 +36,8 @@ const announcementBody = z.object({
   classGroupId: z.string().uuid().optional().nullable(),
   title: z.string().trim().min(2).max(200),
   body: z.string().trim().min(1).max(5000),
+  mentionedUserIds: z.array(z.string().uuid()).max(100).default([])
+    .transform((ids) => [...new Set(ids)]),
 });
 
 export async function getWorkspace(_req: Request, res: Response, next: NextFunction) {
@@ -156,7 +158,7 @@ export async function createAnnouncement(req: Request, res: Response, next: Next
   }
 
   const actor = res.locals.user;
-  const { cohortId, classGroupId, ...fields } = parsed.data;
+  const { cohortId, classGroupId, mentionedUserIds, ...fields } = parsed.data;
   try {
     const [cohort] = await getDb()
       .select({ id: cohorts.id })
@@ -190,21 +192,30 @@ export async function createAnnouncement(req: Request, res: Response, next: Next
       }
     }
 
+    const recipients = await getLearningAnnouncementRecipients(
+      cohortId,
+      classGroupId ?? null
+    );
+    const recipientIds = new Set(recipients.map((recipient) => recipient.userId));
+    if (mentionedUserIds.some((userId) => !recipientIds.has(userId))) {
+      res.status(400).json({
+        error: "You can only mention active learners assigned to the selected audience.",
+      });
+      return;
+    }
+
     const announcement = await createLearningAnnouncement({
       ...fields,
       cohortId,
       classGroupId: classGroupId ?? null,
+      mentionedUserIds,
       authorId: actor.id,
     });
 
     let notificationStatus: "sent" | "not_configured" | "failed" | "no_recipients";
-    let recipientCount = 0;
+    const recipientCount = recipients.length;
+    const mentionedCount = mentionedUserIds.length;
     try {
-      const recipients = await getLearningAnnouncementRecipients(
-        cohortId,
-        classGroupId ?? null
-      );
-      recipientCount = recipients.length;
       if (recipientCount === 0) {
         notificationStatus = "no_recipients";
       } else {
@@ -212,7 +223,10 @@ export async function createAnnouncement(req: Request, res: Response, next: Next
           announcementId: announcement.id,
           title: announcement.title,
           body: announcement.body,
-          recipientEmails: recipients,
+          recipients: recipients.map((recipient) => ({
+            email: recipient.email,
+            mentioned: mentionedUserIds.includes(recipient.userId),
+          })),
         });
         notificationStatus = delivery.status;
       }
@@ -223,7 +237,7 @@ export async function createAnnouncement(req: Request, res: Response, next: Next
 
     const notificationMessage =
       notificationStatus === "sent"
-        ? `Announcement published and emailed to ${recipientCount} learner${recipientCount === 1 ? "" : "s"}.`
+        ? `Announcement published and emailed to ${recipientCount} learner${recipientCount === 1 ? "" : "s"}${mentionedCount ? `, including ${mentionedCount} personal mention${mentionedCount === 1 ? "" : "s"}` : ""}.`
         : notificationStatus === "not_configured"
           ? "Announcement published, but email is not configured. Learners can still read it in their workspace."
           : notificationStatus === "failed"
@@ -234,6 +248,7 @@ export async function createAnnouncement(req: Request, res: Response, next: Next
       notificationStatus,
       notificationMessage,
       recipientCount,
+      mentionedCount,
     });
   } catch (error) {
     next(error);

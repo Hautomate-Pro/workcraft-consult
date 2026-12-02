@@ -76,7 +76,7 @@ The Vite development server proxies `/api` requests to the Express server.
 
 ## Learning announcements
 
-Admins can publish announcements to an entire cohort or a class group. Instructors can publish to class groups they are assigned to. Published announcements appear in learners' dashboards immediately and trigger individual email notifications for active learners assigned to that audience. Recipient addresses are sent as separate messages. Personal mentions are not supported yet.
+Admins can publish announcements to an entire cohort or a class group. Instructors can publish to class groups they are assigned to. Published announcements appear in learners' dashboards immediately and trigger individual email notifications for active learners assigned to that audience. Mentioned learners receive a personal alert instead of the standard audience email, and see a "Mentioned you" badge in their dashboard. Mention selections are limited to active learners in the chosen audience. Recipient addresses are sent as separate messages.
 
 ## Build and type-check
 

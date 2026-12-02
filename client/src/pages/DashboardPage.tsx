@@ -132,7 +132,14 @@ export function DashboardPage() {
                     <ul className="mt-4 space-y-4">
                       {workspace.announcements.map((announcement) => (
                         <li key={announcement.id} className="border-l-2 border-brand pl-3">
-                          <h3 className="font-semibold text-fg">{announcement.title}</h3>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="font-semibold text-fg">{announcement.title}</h3>
+                            {announcement.mentioned && (
+                              <span className="rounded-full bg-brand/15 px-2 py-0.5 text-xs font-semibold text-accent">
+                                Mentioned you
+                              </span>
+                            )}
+                          </div>
                           <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-muted">
                             {announcement.body}
                           </p>
