@@ -11,6 +11,7 @@ import {
   createClassGroup,
   createCohort,
   createCourse,
+  createLearningAnnouncement,
   createMembership,
   createProjectGroup,
   revokeMembership,
@@ -77,6 +78,10 @@ export function AdminPage() {
   const [assignmentRole, setAssignmentRole] = useState<
     "learner" | "trainer" | "assessor" | "supervisor"
   >("learner");
+  const [announcementCohortId, setAnnouncementCohortId] = useState("");
+  const [announcementClassGroupId, setAnnouncementClassGroupId] = useState("");
+  const [announcementTitle, setAnnouncementTitle] = useState("");
+  const [announcementBody, setAnnouncementBody] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -125,6 +130,7 @@ export function AdminPage() {
   async function runLearningMutation(action: () => Promise<unknown>) {
     setSaving(true);
     setError("");
+    setNotice("");
     try {
       await action();
       setLearningSetup(await fetchLearningSetup());
@@ -187,6 +193,22 @@ export function AdminPage() {
       });
       setAssignmentGroupId("");
       setAssignmentReason("");
+    });
+  }
+
+  function submitAnnouncement(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void runLearningMutation(async () => {
+      await createLearningAnnouncement({
+        cohortId: announcementCohortId,
+        ...(announcementClassGroupId ? { classGroupId: announcementClassGroupId } : {}),
+        title: announcementTitle,
+        body: announcementBody,
+      });
+      setAnnouncementTitle("");
+      setAnnouncementBody("");
+      setAnnouncementClassGroupId("");
+      setNotice("Announcement published to the learner workspace.");
     });
   }
 
@@ -623,6 +645,73 @@ export function AdminPage() {
                       </form>
                     </section>
                   </div>
+
+                  <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+                    <h2 className="font-display text-lg font-bold text-fg">Publish an announcement</h2>
+                    <p className="mt-2 text-sm text-muted">
+                      Leave the class group blank to publish to the entire cohort.
+                    </p>
+                    <form onSubmit={submitAnnouncement} className="mt-4 grid gap-3">
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="grid gap-1 text-sm font-semibold text-fg">Cohort
+                          <select
+                            required
+                            value={announcementCohortId}
+                            onChange={(event) => {
+                              setAnnouncementCohortId(event.target.value);
+                              setAnnouncementClassGroupId("");
+                            }}
+                            className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+                          >
+                            <option value="">Select a cohort</option>
+                            {learningSetup?.cohorts.map((cohort) => (
+                              <option key={cohort.id} value={cohort.id}>{cohort.name}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="grid gap-1 text-sm font-semibold text-fg">Class group (optional)
+                          <select
+                            value={announcementClassGroupId}
+                            onChange={(event) => setAnnouncementClassGroupId(event.target.value)}
+                            className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+                          >
+                            <option value="">Entire cohort</option>
+                            {learningSetup?.classGroups
+                              .filter((group) => group.cohortId === announcementCohortId)
+                              .map((group) => (
+                                <option key={group.id} value={group.id}>{group.name}</option>
+                              ))}
+                          </select>
+                        </label>
+                      </div>
+                      <label className="grid gap-1 text-sm font-semibold text-fg">Title
+                        <input
+                          required
+                          minLength={2}
+                          maxLength={200}
+                          value={announcementTitle}
+                          onChange={(event) => setAnnouncementTitle(event.target.value)}
+                          className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+                        />
+                      </label>
+                      <label className="grid gap-1 text-sm font-semibold text-fg">Message
+                        <textarea
+                          required
+                          maxLength={5000}
+                          rows={4}
+                          value={announcementBody}
+                          onChange={(event) => setAnnouncementBody(event.target.value)}
+                          className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+                        />
+                      </label>
+                      <button
+                        disabled={saving || !learningSetup?.cohorts.length}
+                        className="min-h-10 justify-self-start rounded-lg bg-brand px-4 py-2 text-sm font-bold text-brand-fg disabled:opacity-60"
+                      >
+                        Publish announcement
+                      </button>
+                    </form>
+                  </section>
 
                   <section className="overflow-x-auto rounded-xl border border-line bg-surface">
                     <h2 className="p-5 font-display text-lg font-bold text-fg">Current assignments</h2>

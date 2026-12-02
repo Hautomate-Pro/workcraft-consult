@@ -74,6 +74,10 @@ npm run dev
 
 The Vite development server proxies `/api` requests to the Express server.
 
+## Learning announcements
+
+Admins can publish announcements to an entire cohort or a class group. Instructors can publish to class groups they are assigned to. Published announcements appear in learners' dashboards immediately; announcement email notifications are not yet enabled.
+
 ## Build and type-check
 
 ```powershell
@@ -99,7 +103,7 @@ npm run typecheck
 | `ADMIN_EMAIL` | Initial admin email |
 | `ADMIN_PASSWORD` | Initial admin password with at least 12 characters |
 | `ADMIN_NAME` | Initial admin display name |
-| `RESEND_API_KEY` | Resend API key for transactional invitations |
+| `RESEND_API_KEY` | Resend API key for invitations and account status notifications |
 | `RESEND_FROM_EMAIL` | Sender address on a domain verified in Resend |
 
 Configure the variables for the Production environment. Redeploy after changing them.
