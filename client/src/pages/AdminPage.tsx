@@ -80,6 +80,7 @@ export function AdminPage() {
   >("learner");
   const [announcementCohortId, setAnnouncementCohortId] = useState("");
   const [announcementClassGroupId, setAnnouncementClassGroupId] = useState("");
+  const [announcementMentionedUserIds, setAnnouncementMentionedUserIds] = useState<string[]>([]);
   const [announcementTitle, setAnnouncementTitle] = useState("");
   const [announcementBody, setAnnouncementBody] = useState("");
 
@@ -126,6 +127,34 @@ export function AdminPage() {
     assignmentGroupType === "class"
       ? learningSetup?.classGroups.filter((group) => group.cohortId === assignmentCohortId) ?? []
       : learningSetup?.projectGroups.filter((group) => group.cohortId === assignmentCohortId) ?? [];
+  const announcementMentionCandidates = useMemo(() => {
+    if (!learningSetup || !announcementCohortId) return [];
+    const activeLearnerIds = new Set(
+      users
+        .filter((user) => user.role === "learner" && user.accountState === "active")
+        .map((user) => user.id)
+    );
+    const now = Date.now();
+    const candidates = new Map<string, { userId: string; fullName: string; email: string }>();
+    for (const membership of learningSetup.memberships) {
+      if (
+        membership.cohortId !== announcementCohortId ||
+        membership.membershipRole !== "learner" ||
+        !activeLearnerIds.has(membership.userId) ||
+        new Date(membership.startAt).getTime() > now ||
+        (membership.endAt && new Date(membership.endAt).getTime() <= now) ||
+        (announcementClassGroupId && membership.classGroupId !== announcementClassGroupId)
+      ) {
+        continue;
+      }
+      candidates.set(membership.userId, {
+        userId: membership.userId,
+        fullName: membership.fullName,
+        email: membership.email,
+      });
+    }
+    return [...candidates.values()].sort((a, b) => a.fullName.localeCompare(b.fullName));
+  }, [announcementClassGroupId, announcementCohortId, learningSetup, users]);
 
   async function runLearningMutation(action: () => Promise<unknown>) {
     setSaving(true);
@@ -204,6 +233,7 @@ export function AdminPage() {
     void createLearningAnnouncement({
       cohortId: announcementCohortId,
       ...(announcementClassGroupId ? { classGroupId: announcementClassGroupId } : {}),
+      mentionedUserIds: announcementMentionedUserIds,
       title: announcementTitle,
       body: announcementBody,
     })
@@ -211,6 +241,7 @@ export function AdminPage() {
         setAnnouncementTitle("");
         setAnnouncementBody("");
         setAnnouncementClassGroupId("");
+        setAnnouncementMentionedUserIds([]);
         setNotice(result.notificationMessage);
         setNoticeTone(result.notificationStatus === "sent" ? "success" : "warning");
       })
@@ -668,6 +699,7 @@ export function AdminPage() {
                             onChange={(event) => {
                               setAnnouncementCohortId(event.target.value);
                               setAnnouncementClassGroupId("");
+                              setAnnouncementMentionedUserIds([]);
                             }}
                             className="rounded-lg border border-line bg-surface-2 px-3 py-2"
                           >
@@ -680,7 +712,10 @@ export function AdminPage() {
                         <label className="grid gap-1 text-sm font-semibold text-fg">Class group (optional)
                           <select
                             value={announcementClassGroupId}
-                            onChange={(event) => setAnnouncementClassGroupId(event.target.value)}
+                            onChange={(event) => {
+                              setAnnouncementClassGroupId(event.target.value);
+                              setAnnouncementMentionedUserIds([]);
+                            }}
                             className="rounded-lg border border-line bg-surface-2 px-3 py-2"
                           >
                             <option value="">Entire cohort</option>
@@ -692,6 +727,34 @@ export function AdminPage() {
                           </select>
                         </label>
                       </div>
+                      <fieldset className="grid gap-2">
+                        <legend className="text-sm font-semibold text-fg">Personal mentions (optional)</legend>
+                        <p className="text-xs text-muted">
+                          Select up to 100 learners. They receive a personal email instead of the standard audience email.
+                        </p>
+                        {announcementMentionCandidates.length > 0 ? (
+                          <div className="max-h-48 overflow-y-auto rounded-lg border border-line bg-surface-2 p-2">
+                            {announcementMentionCandidates.map((candidate) => (
+                              <label key={candidate.userId} className="flex items-center gap-2 rounded px-2 py-1.5 text-sm text-fg hover:bg-surface">
+                                <input
+                                  type="checkbox"
+                                  checked={announcementMentionedUserIds.includes(candidate.userId)}
+                                  onChange={(event) =>
+                                    setAnnouncementMentionedUserIds((current) =>
+                                      event.target.checked
+                                        ? [...current, candidate.userId]
+                                        : current.filter((id) => id !== candidate.userId)
+                                    )
+                                  }
+                                />
+                                <span>{candidate.fullName} <span className="text-muted">· {candidate.email}</span></span>
+                              </label>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-sm text-muted">No active learners are available to mention in this audience.</p>
+                        )}
+                      </fieldset>
                       <label className="grid gap-1 text-sm font-semibold text-fg">Title
                         <input
                           required

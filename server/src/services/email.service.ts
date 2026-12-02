@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { env } from "../config/env";
 
 type InvitationEmailInput = {
@@ -17,7 +18,7 @@ type AnnouncementEmailInput = {
   announcementId: string;
   title: string;
   body: string;
-  recipientEmails: string[];
+  recipients: Array<{ email: string; mentioned: boolean }>;
 };
 
 function escapeHtml(value: string): string {
@@ -192,31 +193,41 @@ export async function sendLearningAnnouncementEmails(
   const safeBody = escapeHtml(input.body).replace(/\r?\n/g, "<br>");
   const safePortalUrl = escapeHtml(portalUrl);
   const subject = input.title.replace(/\s+/g, " ").trim().slice(0, 200);
-  const messages = input.recipientEmails.map((email) => ({
-    from: `Workcraft Consult <${env.RESEND_FROM_EMAIL}>`,
-    to: [email],
-    subject: `New announcement: ${subject}`,
-    text: [
-      "A new announcement has been posted to your Workcraft Consult learning workspace.",
-      "",
-      input.title,
-      "",
-      input.body,
-      "",
-      `View your learning workspace: ${portalUrl}`,
-    ].join("\n"),
-    html: [
-      "<p>A new announcement has been posted to your Workcraft Consult learning workspace.</p>",
-      `<h2>${safeTitle}</h2>`,
-      `<p>${safeBody}</p>`,
-      `<p><a href="${safePortalUrl}">View your learning workspace</a></p>`,
-    ].join(""),
-  }));
+  const messages = input.recipients.map((recipient) => {
+    const intro = recipient.mentioned
+      ? "You were personally mentioned in an announcement for your Workcraft Consult learning workspace."
+      : "A new announcement has been posted to your Workcraft Consult learning workspace.";
+    return {
+      from: `Workcraft Consult <${env.RESEND_FROM_EMAIL}>`,
+      to: [recipient.email],
+      subject: `${recipient.mentioned ? "You were mentioned" : "New announcement"}: ${subject}`,
+      text: [
+        intro,
+        "",
+        input.title,
+        "",
+        input.body,
+        "",
+        `View your learning workspace: ${portalUrl}`,
+      ].join("\n"),
+      html: [
+        `<p>${intro}</p>`,
+        `<h2>${safeTitle}</h2>`,
+        `<p>${safeBody}</p>`,
+        `<p><a href="${safePortalUrl}">View your learning workspace</a></p>`,
+      ].join(""),
+    };
+  });
 
   for (let offset = 0, batchIndex = 0; offset < messages.length; offset += 100, batchIndex += 1) {
+    const batch = messages.slice(offset, offset + 100);
+    const batchDigest = createHash("sha256")
+      .update(JSON.stringify(batch))
+      .digest("hex")
+      .slice(0, 20);
     await sendAnnouncementBatch(
-      messages.slice(offset, offset + 100),
-      `announcement-${input.announcementId}-${batchIndex}`
+      batch,
+      `announcement-${input.announcementId}-${batchIndex}-${batchDigest}`
     );
   }
   return { status: "sent" };

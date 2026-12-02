@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
 import {
   auditEvents,
   classGroups,
@@ -23,7 +23,7 @@ export async function getLearningWorkspace(
         ? (["trainer", "assessor"] as const)
         : ([] as const);
   if (memberRoles.length === 0) {
-    return { courses: [], resources: [], announcements: [] };
+    return { courses: [], resources: [], announcements: [], groupLearners: [] };
   }
   const activeMemberships = await getDb()
     .select({
@@ -58,7 +58,7 @@ export async function getLearningWorkspace(
     ),
   ];
   if (cohortIds.length === 0) {
-    return { courses: [], resources: [], announcements: [] };
+    return { courses: [], resources: [], announcements: [], groupLearners: [] };
   }
 
   const classGroupIds = [
@@ -99,14 +99,48 @@ export async function getLearningWorkspace(
       )
     )
     .orderBy(desc(learningAnnouncements.publishedAt));
+  const visibleAnnouncements = announcementRows.filter(
+    (announcement) =>
+      announcement.classGroupId === null || classGroupIds.includes(announcement.classGroupId)
+  );
+  const groupLearners =
+    role === "instructor" && classGroupIds.length > 0
+      ? await getDb()
+          .selectDistinct({
+            userId: memberships.userId,
+            fullName: users.fullName,
+            email: users.email,
+            cohortId: memberships.cohortId,
+            classGroupId: memberships.classGroupId,
+          })
+          .from(memberships)
+          .innerJoin(users, eq(memberships.userId, users.id))
+          .where(
+            and(
+              inArray(memberships.classGroupId, classGroupIds),
+              eq(memberships.role, "learner"),
+              eq(users.accountState, "active"),
+              lte(memberships.startAt, now),
+              or(isNull(memberships.endAt), gt(memberships.endAt, now))
+            )
+          )
+          .orderBy(asc(users.fullName), asc(users.email))
+      : [];
 
   return {
     courses: activeMemberships,
     resources: [...latestResources.values()],
-    announcements: announcementRows.filter(
-      (announcement) =>
-        announcement.classGroupId === null || classGroupIds.includes(announcement.classGroupId)
-    ),
+    announcements: visibleAnnouncements.map((announcement) => ({
+      id: announcement.id,
+      cohortId: announcement.cohortId,
+      classGroupId: announcement.classGroupId,
+      title: announcement.title,
+      body: announcement.body,
+      publishedAt: announcement.publishedAt,
+      createdAt: announcement.createdAt,
+      mentioned: announcement.mentionedUserIds.includes(userId),
+    })),
+    groupLearners,
   };
 }
 
@@ -198,6 +232,7 @@ export async function createLearningAnnouncement(input: {
   classGroupId: string | null;
   title: string;
   body: string;
+  mentionedUserIds: string[];
   authorId: string;
 }) {
   const [announcement] = await getDb()
@@ -212,6 +247,7 @@ export async function createLearningAnnouncement(input: {
     metadata: {
       cohortId: input.cohortId,
       classGroupId: input.classGroupId,
+      mentionCount: input.mentionedUserIds.length,
     },
   });
   return announcement;
@@ -220,7 +256,7 @@ export async function createLearningAnnouncement(input: {
 export async function getLearningAnnouncementRecipients(
   cohortId: string,
   classGroupId: string | null
-): Promise<string[]> {
+): Promise<Array<{ userId: string; email: string }>> {
   const now = new Date();
   const conditions = [
     eq(memberships.cohortId, cohortId),
@@ -232,9 +268,10 @@ export async function getLearningAnnouncementRecipients(
   if (classGroupId) conditions.push(eq(memberships.classGroupId, classGroupId));
 
   const rows = await getDb()
-    .selectDistinct({ email: users.email })
+    .selectDistinct({ userId: users.id, email: users.email })
     .from(memberships)
     .innerJoin(users, eq(memberships.userId, users.id))
-    .where(and(...conditions));
-  return rows.map((row) => row.email);
+    .where(and(...conditions))
+    .orderBy(asc(users.id));
+  return rows;
 }

@@ -176,6 +176,7 @@ export const learningAnnouncements = pgTable("learning_announcements", {
   classGroupId: uuid("class_group_id"),
   title: text("title").notNull(),
   body: text("body").notNull(),
+  mentionedUserIds: jsonb("mentioned_user_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
   authorId: uuid("author_id").notNull(),
   createdAt: createdAt(),

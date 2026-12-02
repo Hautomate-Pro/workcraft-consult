@@ -29,6 +29,7 @@ export function InstructorResourcesPage() {
   const [messageTone, setMessageTone] = useState<"success" | "warning">("success");
   const [classGroupId, setClassGroupId] = useState("");
   const [announcementClassGroupId, setAnnouncementClassGroupId] = useState("");
+  const [announcementMentionedUserIds, setAnnouncementMentionedUserIds] = useState<string[]>([]);
   const [announcementTitle, setAnnouncementTitle] = useState("");
   const [announcementBody, setAnnouncementBody] = useState("");
   const [module, setModule] = useState("");
@@ -77,6 +78,10 @@ export function InstructorResourcesPage() {
     }
     return [...groups.values()];
   }, [workspace]);
+  const announcementMentionCandidates =
+    workspace?.groupLearners
+      .filter((learner) => learner.classGroupId === announcementClassGroupId)
+      .sort((a, b) => a.fullName.localeCompare(b.fullName)) ?? [];
 
   async function submitResource(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -158,11 +163,13 @@ export function InstructorResourcesPage() {
       const result = await createLearningAnnouncement({
         cohortId: group.cohortId,
         classGroupId: group.id,
+        mentionedUserIds: announcementMentionedUserIds,
         title: announcementTitle,
         body: announcementBody,
       });
       setAnnouncementTitle("");
       setAnnouncementBody("");
+      setAnnouncementMentionedUserIds([]);
       setMessage(result.notificationMessage);
       setMessageTone(result.notificationStatus === "sent" ? "success" : "warning");
     } catch (reason) {
@@ -258,7 +265,10 @@ export function InstructorResourcesPage() {
                         <select
                           required
                           value={announcementClassGroupId}
-                          onChange={(event) => setAnnouncementClassGroupId(event.target.value)}
+                          onChange={(event) => {
+                            setAnnouncementClassGroupId(event.target.value);
+                            setAnnouncementMentionedUserIds([]);
+                          }}
                           className="rounded-lg border border-line bg-surface-2 px-3 py-2"
                         >
                           <option value="">Select a group</option>
@@ -267,6 +277,34 @@ export function InstructorResourcesPage() {
                           ))}
                         </select>
                       </label>
+                      <fieldset className="grid gap-2">
+                        <legend className="text-sm font-semibold text-fg">Personal mentions (optional)</legend>
+                        <p className="text-xs text-muted">
+                          Select up to 100 learners. They receive a personal email instead of the standard class email.
+                        </p>
+                        {announcementMentionCandidates.length > 0 ? (
+                          <div className="max-h-48 overflow-y-auto rounded-lg border border-line bg-surface-2 p-2">
+                            {announcementMentionCandidates.map((learner) => (
+                              <label key={learner.userId} className="flex items-center gap-2 rounded px-2 py-1.5 text-sm text-fg hover:bg-surface">
+                                <input
+                                  type="checkbox"
+                                  checked={announcementMentionedUserIds.includes(learner.userId)}
+                                  onChange={(event) =>
+                                    setAnnouncementMentionedUserIds((current) =>
+                                      event.target.checked
+                                        ? [...current, learner.userId]
+                                        : current.filter((id) => id !== learner.userId)
+                                    )
+                                  }
+                                />
+                                <span>{learner.fullName} <span className="text-muted">· {learner.email}</span></span>
+                              </label>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-sm text-muted">No active learners are available to mention in this class.</p>
+                        )}
+                      </fieldset>
                       <label className="grid gap-1 text-sm font-semibold text-fg">Title
                         <input
                           required

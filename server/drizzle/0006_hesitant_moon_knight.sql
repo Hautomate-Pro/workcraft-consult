@@ -1,0 +1,1 @@
+ALTER TABLE "learning_announcements" ADD COLUMN "mentioned_user_ids" jsonb DEFAULT '[]'::jsonb NOT NULL;
