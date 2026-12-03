@@ -5,9 +5,11 @@ import { PageHero } from "../components/PageHero";
 import {
   fetchLearningWorkspace,
   submitProjectWork,
+  updateMilestoneProgress,
   type LearningWorkspace,
   type ProjectGroup,
   type ProjectSubmission,
+  type ProjectMilestone,
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
@@ -152,14 +154,27 @@ export function DashboardPage() {
                     {workspace?.projectGroups.length ? (
                       <div className="mt-5 space-y-4">
                         {workspace.projectGroups.map((projectGroup) => (
-                          <ProjectSubmissionCard
-                            key={projectGroup.id}
-                            projectGroup={projectGroup}
-                            submission={workspace.projectSubmissions.find(
-                              (item) => item.projectGroupId === projectGroup.id
-                            )}
-                            onSaved={reloadWorkspace}
-                          />
+                            <div key={projectGroup.id} className="space-y-4">
+                              <ProjectSubmissionCard
+                                projectGroup={projectGroup}
+                                submission={workspace.projectSubmissions.find(
+                                  (item) => item.projectGroupId === projectGroup.id
+                                )}
+                                onSaved={reloadWorkspace}
+                              />
+                              {workspace.projectMilestones
+                                .filter((milestone) => milestone.projectGroupId === projectGroup.id)
+                                .map((milestone) => (
+                                  <MilestoneProgressCard
+                                    key={milestone.id}
+                                    milestone={milestone}
+                                    progress={workspace.milestoneProgress.find(
+                                      (item) => item.milestoneId === milestone.id
+                                    )}
+                                    onSaved={reloadWorkspace}
+                                  />
+                                ))}
+                            </div>
                         ))}
                       </div>
                     ) : (
@@ -347,6 +362,92 @@ function ProjectSubmissionCard({
             {saving ? "Submitting…" : submission ? "Update submission" : "Submit project"}
           </button>
         </fieldset>
+      </form>
+    </article>
+  );
+}
+
+function MilestoneProgressCard({
+  milestone,
+  progress,
+  onSaved,
+}: {
+  milestone: ProjectMilestone;
+  progress?: {
+    status: "not_started" | "in_progress" | "completed";
+    note: string | null;
+  };
+  onSaved: () => Promise<void>;
+}) {
+  const [status, setStatus] = useState<
+    "not_started" | "in_progress" | "completed"
+  >(progress?.status ?? "not_started");
+  const [note, setNote] = useState(progress?.note ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      await updateMilestoneProgress(milestone.id, {
+        status,
+        note: note.trim() || undefined,
+      });
+      await onSaved();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not update milestone progress.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <article className="rounded-xl border border-line bg-surface-2 p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="font-semibold text-fg">{milestone.title}</h3>
+          {milestone.description && (
+            <p className="mt-1 text-sm leading-6 text-muted">{milestone.description}</p>
+          )}
+        </div>
+        {milestone.dueAt && (
+          <span className="text-xs text-muted">
+            Due {new Date(milestone.dueAt).toLocaleString()}
+          </span>
+        )}
+      </div>
+      <form onSubmit={handleSubmit} className="mt-4 grid gap-3 sm:grid-cols-2">
+        <label className="grid gap-1 text-sm font-semibold text-fg">
+          Status
+          <select
+            value={status}
+            onChange={(event) =>
+              setStatus(
+                event.target.value as "not_started" | "in_progress" | "completed"
+              )
+            }
+            className="rounded-lg border border-line bg-surface px-3 py-2"
+          >
+            <option value="not_started">Not started</option>
+            <option value="in_progress">In progress</option>
+            <option value="completed">Completed</option>
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm font-semibold text-fg">
+          Progress note (optional)
+          <input
+            maxLength={2000}
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            className="rounded-lg border border-line bg-surface px-3 py-2"
+          />
+        </label>
+        {error && <p role="alert" className="text-sm text-bad sm:col-span-2">{error}</p>}
+        <button disabled={saving} className="min-h-10 justify-self-start rounded-lg border border-line bg-surface px-4 py-2 text-sm font-bold text-fg disabled:opacity-60">
+          {saving ? "Saving…" : "Update progress"}
+        </button>
       </form>
     </article>
   );

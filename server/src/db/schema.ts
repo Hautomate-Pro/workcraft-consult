@@ -45,6 +45,11 @@ export const projectSubmissionStatus = pgEnum("project_submission_status", [
   "revision_requested",
   "approved",
 ]);
+export const projectMilestoneStatus = pgEnum("project_milestone_status", [
+  "not_started",
+  "in_progress",
+  "completed",
+]);
 
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -134,6 +139,32 @@ export const projectSubmissions = pgTable(
   },
   (t) => [
     uniqueIndex("project_submission_group_learner_idx").on(t.projectGroupId, t.learnerId),
+  ]
+);
+
+export const projectMilestones = pgTable("project_milestones", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  projectGroupId: uuid("project_group_id").notNull(),
+  title: text("title").notNull(),
+  description: text("description"),
+  dueAt: timestamp("due_at", { withTimezone: true }),
+  createdBy: uuid("created_by").notNull(),
+  createdAt: createdAt(),
+});
+
+export const projectMilestoneProgress = pgTable(
+  "project_milestone_progress",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    milestoneId: uuid("milestone_id").notNull(),
+    learnerId: uuid("learner_id").notNull(),
+    status: projectMilestoneStatus("status").notNull().default("not_started"),
+    note: text("note"),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("project_milestone_progress_learner_idx").on(t.milestoneId, t.learnerId),
   ]
 );
 
