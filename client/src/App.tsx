@@ -12,6 +12,7 @@ import { InstructorResourcesPage } from "./pages/InstructorResourcesPage";
 import { InstructorProjectsPage } from "./pages/InstructorProjectsPage";
 import { LearnerPortalPage } from "./pages/LearnerPortalPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { PortfolioPage } from "./pages/PortfolioPage";
 import { RegisterAccountPage } from "./pages/RegisterAccountPage";
 import { RegisterInterestPage } from "./pages/RegisterInterestPage";
 import { ServicesPage } from "./pages/ServicesPage";
@@ -36,6 +37,7 @@ export default function App() {
         <Route path="/contact" element={<ContactPage />} />
         <Route path="/register-interest" element={<RegisterInterestPage />} />
         <Route path="/register" element={<RegisterAccountPage />} />
+        <Route path="/portfolio/:learnerId" element={<PortfolioPage />} />
         <Route path="/learner-portal" element={<LearnerPortalPage />} />
         <Route
           path="/dashboard"

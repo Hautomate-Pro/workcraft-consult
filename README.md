@@ -88,6 +88,12 @@ Learners assigned to a project group can submit a project title, written summary
 
 The project submission workflow requires the generated Drizzle migration that creates `project_submissions` and its status enum. Apply the migration to the intended database before deploying this feature.
 
+## Learner portfolios
+
+Learners can add a reflection and optional evidence link to an approved project submission. Portfolio entries are private by default. A learner can opt individual entries into their public portfolio; only approved entries and the learner's display name are shown there. The public page does not expose account email or instructor-only feedback. Disable sharing at any time from the learner dashboard.
+
+Portfolio entries require the generated Drizzle migration that creates `portfolio_entries`. Apply pending migrations to the intended database before deploying this feature.
+
 ## Build and type-check
 
 ```powershell

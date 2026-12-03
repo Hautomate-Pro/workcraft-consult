@@ -4,12 +4,14 @@ import { Container } from "../components/Container";
 import { PageHero } from "../components/PageHero";
 import {
   fetchLearningWorkspace,
+  savePortfolioEntry,
   submitProjectWork,
   updateMilestoneProgress,
   type LearningWorkspace,
   type ProjectGroup,
   type ProjectSubmission,
   type ProjectMilestone,
+  type PortfolioEntry,
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
@@ -153,15 +155,30 @@ export function DashboardPage() {
                     </p>
                     {workspace?.projectGroups.length ? (
                       <div className="mt-5 space-y-4">
-                        {workspace.projectGroups.map((projectGroup) => (
+                        {workspace.projectGroups.map((projectGroup) => {
+                          const submission = workspace.projectSubmissions.find(
+                            (item) => item.projectGroupId === projectGroup.id
+                          );
+                          const portfolioEntry = submission
+                            ? workspace.portfolioEntries.find(
+                                (entry) => entry.submissionId === submission.id
+                              )
+                            : undefined;
+                          return (
                             <div key={projectGroup.id} className="space-y-4">
                               <ProjectSubmissionCard
                                 projectGroup={projectGroup}
-                                submission={workspace.projectSubmissions.find(
-                                  (item) => item.projectGroupId === projectGroup.id
-                                )}
+                                submission={submission}
                                 onSaved={reloadWorkspace}
                               />
+                              {submission?.status === "approved" && (
+                                <PortfolioEntryCard
+                                  learnerId={user.id}
+                                  submission={submission}
+                                  entry={portfolioEntry}
+                                  onSaved={reloadWorkspace}
+                                />
+                              )}
                               {workspace.projectMilestones
                                 .filter((milestone) => milestone.projectGroupId === projectGroup.id)
                                 .map((milestone) => (
@@ -175,7 +192,8 @@ export function DashboardPage() {
                                   />
                                 ))}
                             </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     ) : (
                       <p className="mt-3 text-sm text-muted">
@@ -447,6 +465,112 @@ function MilestoneProgressCard({
         {error && <p role="alert" className="text-sm text-bad sm:col-span-2">{error}</p>}
         <button disabled={saving} className="min-h-10 justify-self-start rounded-lg border border-line bg-surface px-4 py-2 text-sm font-bold text-fg disabled:opacity-60">
           {saving ? "Saving…" : "Update progress"}
+        </button>
+      </form>
+    </article>
+  );
+}
+
+function PortfolioEntryCard({
+  learnerId,
+  submission,
+  entry,
+  onSaved,
+}: {
+  learnerId: string;
+  submission: ProjectSubmission;
+  entry?: PortfolioEntry;
+  onSaved: () => Promise<void>;
+}) {
+  const [reflection, setReflection] = useState(entry?.reflection ?? "");
+  const [evidenceUrl, setEvidenceUrl] = useState(entry?.evidenceUrl ?? "");
+  const [isPublic, setIsPublic] = useState(entry?.isPublic ?? false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      await savePortfolioEntry(submission.id, {
+        reflection,
+        evidenceUrl: evidenceUrl.trim() || undefined,
+        isPublic,
+      });
+      await onSaved();
+      setMessage(isPublic ? "Portfolio entry saved and shared." : "Portfolio entry saved privately.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save your portfolio entry.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <article className="rounded-xl border border-line bg-surface p-4 sm:p-5">
+      <h3 className="font-semibold text-fg">Add approved work to your portfolio</h3>
+      <p className="mt-1 text-sm leading-6 text-muted">
+        Add a reflection and optional evidence link. Portfolio entries stay private unless you choose to share them.
+      </p>
+      <form onSubmit={handleSubmit} className="mt-4 grid gap-3">
+        <label className="grid gap-1 text-sm font-semibold text-fg">
+          What did you learn or contribute?
+          <textarea
+            required
+            maxLength={5000}
+            rows={4}
+            value={reflection}
+            onChange={(event) => setReflection(event.target.value)}
+            className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+          />
+        </label>
+        <label className="grid gap-1 text-sm font-semibold text-fg">
+          Supporting evidence link (optional)
+          <input
+            type="url"
+            maxLength={2048}
+            value={evidenceUrl}
+            onChange={(event) => setEvidenceUrl(event.target.value)}
+            className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+          />
+        </label>
+        <label className="flex items-start gap-2 text-sm text-fg">
+          <input
+            type="checkbox"
+            checked={isPublic}
+            onChange={(event) => setIsPublic(event.target.checked)}
+            className="mt-1"
+          />
+          <span>
+            Share this entry on my public portfolio
+            <span className="mt-1 block text-xs leading-5 text-muted">
+              Anyone with your portfolio link can see this approved project, your reflection and evidence link.
+            </span>
+          </span>
+        </label>
+        {isPublic && (
+          <p className="text-sm text-muted">
+            Portfolio link:{" "}
+            <a
+              href={`/portfolio/${encodeURIComponent(learnerId)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="font-semibold text-accent underline-offset-4 hover:underline"
+            >
+              Open your public portfolio
+            </a>
+          </p>
+        )}
+        {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+        {message && <p role="status" className="text-sm text-accent">{message}</p>}
+        <button
+          disabled={saving}
+          className="min-h-10 justify-self-start rounded-lg bg-brand px-4 py-2 text-sm font-bold text-brand-fg disabled:opacity-60"
+        >
+          {saving ? "Saving…" : entry ? "Update portfolio entry" : "Save portfolio entry"}
         </button>
       </form>
     </article>

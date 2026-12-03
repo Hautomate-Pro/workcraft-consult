@@ -6,6 +6,8 @@ import {
   createProjectSubmission,
   createMilestone,
   getWorkspace,
+  getPublicLearnerPortfolio,
+  saveLearnerPortfolioEntry,
   updateMilestoneProgress,
   reviewProjectSubmissionController,
 } from "../controllers/learning.controller";
@@ -13,12 +15,14 @@ import { requireAuth } from "../middlewares/auth";
 
 const router = Router();
 
+router.get("/portfolio/:learnerId", getPublicLearnerPortfolio);
 router.use(requireAuth);
 router.get("/workspace", getWorkspace);
 router.post("/project-submissions", createProjectSubmission);
 router.patch("/project-submissions/:id/review", reviewProjectSubmissionController);
 router.post("/project-milestones", createMilestone);
 router.patch("/project-milestones/:id/progress", updateMilestoneProgress);
+router.put("/portfolio/:submissionId", saveLearnerPortfolioEntry);
 router.post("/resources", (req, res, next) => {
   if (res.locals.user?.role !== "admin" && res.locals.user?.role !== "instructor") {
     res.status(403).json({ error: "You do not have access to this." });

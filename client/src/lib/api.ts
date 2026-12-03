@@ -120,6 +120,7 @@ export type LearningWorkspace = {
   projectSubmissions: ProjectSubmission[];
   projectMilestones: ProjectMilestone[];
   milestoneProgress: MilestoneProgress[];
+  portfolioEntries: PortfolioEntry[];
 };
 
 export type ProjectGroup = {
@@ -165,6 +166,27 @@ export type MilestoneProgress = {
   note: string | null;
   completedAt: string | null;
   updatedAt: string;
+};
+
+export type PortfolioEntry = {
+  id: string;
+  submissionId: string;
+  reflection: string;
+  evidenceUrl: string | null;
+  isPublic: boolean;
+  updatedAt: string;
+};
+
+export type PublicPortfolio = {
+  learnerName: string;
+  entries: Array<{
+    title: string;
+    summary: string;
+    projectUrl: string;
+    reflection: string;
+    evidenceUrl: string | null;
+    approvedAt: string | null;
+  }>;
 };
 
 export type LearningSetup = {
@@ -462,7 +484,8 @@ export async function fetchLearningWorkspace(): Promise<LearningWorkspace> {
     !Array.isArray(result.workspace.projectGroups) ||
     !Array.isArray(result.workspace.projectSubmissions) ||
     !Array.isArray(result.workspace.projectMilestones) ||
-    !Array.isArray(result.workspace.milestoneProgress)
+    !Array.isArray(result.workspace.milestoneProgress) ||
+    !Array.isArray(result.workspace.portfolioEntries)
   ) {
     throw new ApiError(500, "The server returned an unexpected response. Please try again.");
   }
@@ -623,6 +646,37 @@ export const updateMilestoneProgress = (
     method: "PATCH",
     body: JSON.stringify(payload),
   });
+
+export const savePortfolioEntry = (
+  submissionId: string,
+  payload: { reflection: string; evidenceUrl?: string; isPublic: boolean }
+) =>
+  request(`/api/learning/portfolio/${submissionId}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+
+export async function fetchPublicPortfolio(learnerId: string): Promise<PublicPortfolio> {
+  const result = await request(`/api/learning/portfolio/${encodeURIComponent(learnerId)}`);
+  if (
+    !isRecord(result.portfolio) ||
+    typeof result.portfolio.learnerName !== "string" ||
+    !Array.isArray(result.portfolio.entries) ||
+    !result.portfolio.entries.every(
+      (entry) =>
+        isRecord(entry) &&
+        typeof entry.title === "string" &&
+        typeof entry.summary === "string" &&
+        typeof entry.projectUrl === "string" &&
+        typeof entry.reflection === "string" &&
+        (typeof entry.evidenceUrl === "string" || entry.evidenceUrl === null) &&
+        (typeof entry.approvedAt === "string" || entry.approvedAt === null)
+    )
+  ) {
+    throw new ApiError(500, "The server returned an unexpected response. Please try again.");
+  }
+  return result.portfolio as PublicPortfolio;
+}
 
 export const createLearningResourceVersion = (
   id: string,

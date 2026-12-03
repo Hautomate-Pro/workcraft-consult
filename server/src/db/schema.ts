@@ -142,6 +142,20 @@ export const projectSubmissions = pgTable(
   ]
 );
 
+export const portfolioEntries = pgTable(
+  "portfolio_entries",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    submissionId: uuid("submission_id").notNull().unique(),
+    learnerId: uuid("learner_id").notNull(),
+    reflection: text("reflection").notNull(),
+    evidenceUrl: text("evidence_url"),
+    isPublic: boolean("is_public").notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  }
+);
+
 export const projectMilestones = pgTable("project_milestones", {
   id: uuid("id").defaultRandom().primaryKey(),
   projectGroupId: uuid("project_group_id").notNull(),

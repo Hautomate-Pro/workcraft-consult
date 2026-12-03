@@ -8,6 +8,7 @@ import {
   learningAnnouncements,
   learningResources,
   memberships,
+  portfolioEntries,
   projectGroups,
   projectMilestones,
   projectMilestoneProgress,
@@ -36,6 +37,7 @@ export async function getLearningWorkspace(
       projectSubmissions: [],
       projectMilestones: [],
       milestoneProgress: [],
+      portfolioEntries: [],
     };
   }
   const activeMemberships = await getDb()
@@ -83,6 +85,7 @@ export async function getLearningWorkspace(
       projectSubmissions: [],
       projectMilestones: [],
       milestoneProgress: [],
+      portfolioEntries: [],
     };
   }
 
@@ -240,6 +243,31 @@ export async function getLearningWorkspace(
           )
           .orderBy(desc(projectMilestoneProgress.updatedAt))
       : [];
+  const portfolioEntryRows =
+    role === "learner" && projectGroupIds.length > 0
+      ? await getDb()
+          .select({
+            id: portfolioEntries.id,
+            submissionId: portfolioEntries.submissionId,
+            reflection: portfolioEntries.reflection,
+            evidenceUrl: portfolioEntries.evidenceUrl,
+            isPublic: portfolioEntries.isPublic,
+            updatedAt: portfolioEntries.updatedAt,
+          })
+          .from(portfolioEntries)
+          .innerJoin(
+            projectSubmissions,
+            eq(portfolioEntries.submissionId, projectSubmissions.id)
+          )
+          .where(
+            and(
+              eq(portfolioEntries.learnerId, userId),
+              inArray(projectSubmissions.projectGroupId, projectGroupIds),
+              eq(projectSubmissions.status, "approved")
+            )
+          )
+          .orderBy(desc(portfolioEntries.updatedAt))
+      : [];
 
   return {
     courses: activeMemberships,
@@ -259,6 +287,7 @@ export async function getLearningWorkspace(
     projectSubmissions: projectSubmissionRows,
     projectMilestones: milestoneRows,
     milestoneProgress: milestoneProgressRows,
+    portfolioEntries: portfolioEntryRows,
   };
 }
 
@@ -401,6 +430,66 @@ export async function getProjectSubmission(id: string) {
     .where(eq(projectSubmissions.id, id))
     .limit(1);
   return submission ?? null;
+}
+
+export async function savePortfolioEntry(input: {
+  submissionId: string;
+  learnerId: string;
+  reflection: string;
+  evidenceUrl: string | null;
+  isPublic: boolean;
+}) {
+  const [entry] = await getDb()
+    .insert(portfolioEntries)
+    .values({ ...input, updatedAt: new Date() })
+    .onConflictDoUpdate({
+      target: portfolioEntries.submissionId,
+      set: {
+        reflection: input.reflection,
+        evidenceUrl: input.evidenceUrl,
+        isPublic: input.isPublic,
+        updatedAt: new Date(),
+      },
+    })
+    .returning();
+  await getDb().insert(auditEvents).values({
+    actorId: input.learnerId,
+    action: "portfolio_entry.updated",
+    entityType: "portfolio_entry",
+    entityId: entry.id,
+    metadata: { submissionId: input.submissionId, isPublic: input.isPublic },
+  });
+  return entry;
+}
+
+export async function getPublicPortfolio(learnerId: string) {
+  const entries = await getDb()
+    .select({
+      learnerName: users.fullName,
+      title: projectSubmissions.title,
+      summary: projectSubmissions.summary,
+      projectUrl: projectSubmissions.url,
+      reflection: portfolioEntries.reflection,
+      evidenceUrl: portfolioEntries.evidenceUrl,
+      approvedAt: projectSubmissions.reviewedAt,
+    })
+    .from(portfolioEntries)
+    .innerJoin(
+      projectSubmissions,
+      eq(portfolioEntries.submissionId, projectSubmissions.id)
+    )
+    .innerJoin(users, eq(portfolioEntries.learnerId, users.id))
+    .where(
+      and(
+        eq(portfolioEntries.learnerId, learnerId),
+        eq(portfolioEntries.isPublic, true),
+        eq(projectSubmissions.status, "approved"),
+        eq(users.accountState, "active")
+      )
+    )
+    .orderBy(desc(portfolioEntries.updatedAt));
+  if (entries.length === 0) return null;
+  return { learnerName: entries[0].learnerName, entries };
 }
 
 export async function instructorCanReviewProjectGroup(
