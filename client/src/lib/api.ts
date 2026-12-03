@@ -118,6 +118,8 @@ export type LearningWorkspace = {
   }>;
   projectGroups: ProjectGroup[];
   projectSubmissions: ProjectSubmission[];
+  projectMilestones: ProjectMilestone[];
+  milestoneProgress: MilestoneProgress[];
 };
 
 export type ProjectGroup = {
@@ -143,6 +145,26 @@ export type ProjectSubmission = {
   reviewerFeedback: string | null;
   reviewedAt: string | null;
   submittedAt: string;
+};
+
+export type ProjectMilestone = {
+  id: string;
+  projectGroupId: string;
+  title: string;
+  description: string | null;
+  dueAt: string | null;
+  createdAt: string;
+};
+
+export type MilestoneProgress = {
+  id: string;
+  milestoneId: string;
+  learnerId: string;
+  learnerName: string;
+  status: "not_started" | "in_progress" | "completed";
+  note: string | null;
+  completedAt: string | null;
+  updatedAt: string;
 };
 
 export type LearningSetup = {
@@ -438,7 +460,9 @@ export async function fetchLearningWorkspace(): Promise<LearningWorkspace> {
     !Array.isArray(result.workspace.announcements) ||
     !Array.isArray(result.workspace.groupLearners) ||
     !Array.isArray(result.workspace.projectGroups) ||
-    !Array.isArray(result.workspace.projectSubmissions)
+    !Array.isArray(result.workspace.projectSubmissions) ||
+    !Array.isArray(result.workspace.projectMilestones) ||
+    !Array.isArray(result.workspace.milestoneProgress)
   ) {
     throw new ApiError(500, "The server returned an unexpected response. Please try again.");
   }
@@ -576,6 +600,26 @@ export const reviewProjectWork = (
   payload: { status: "revision_requested" | "approved"; feedback?: string }
 ) =>
   request(`/api/learning/project-submissions/${id}/review`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
+export const createProjectMilestone = (payload: {
+  projectGroupId: string;
+  title: string;
+  description?: string;
+  dueAt?: string;
+}) =>
+  request("/api/learning/project-milestones", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const updateMilestoneProgress = (
+  id: string,
+  payload: { status: "not_started" | "in_progress" | "completed"; note?: string }
+) =>
+  request(`/api/learning/project-milestones/${id}/progress`, {
     method: "PATCH",
     body: JSON.stringify(payload),
   });

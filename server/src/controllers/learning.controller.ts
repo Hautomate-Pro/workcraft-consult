@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import {
   createLearningResource,
   createLearningResourceVersion,
+  createProjectMilestone,
   createLearningAnnouncement,
   getLearningAnnouncementRecipients,
   getLearningWorkspace,
@@ -14,6 +15,8 @@ import {
   instructorCanReviewProjectGroup,
   instructorCanManageClassGroup,
   learnerCanSubmitProject,
+  getProjectMilestone,
+  updateProjectMilestoneProgress,
   reviewProjectSubmission as saveProjectReview,
   saveProjectSubmission,
 } from "../repositories/learning.repository";
@@ -62,6 +65,18 @@ const projectReviewBody = z
     (value) => value.status !== "revision_requested" || Boolean(value.feedback),
     { message: "Feedback is required when requesting a revision." }
   );
+
+const milestoneBody = z.object({
+  projectGroupId: z.string().uuid(),
+  title: z.string().trim().min(2).max(200),
+  description: z.string().trim().max(2000).optional(),
+  dueAt: z.string().datetime().optional().nullable(),
+});
+
+const milestoneProgressBody = z.object({
+  status: z.enum(["not_started", "in_progress", "completed"]),
+  note: z.string().trim().max(2000).optional(),
+});
 
 export async function getWorkspace(_req: Request, res: Response, next: NextFunction) {
   try {
@@ -368,6 +383,85 @@ export async function reviewProjectSubmissionController(
       return;
     }
     res.json({ submission: reviewed });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function createMilestone(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  if (res.locals.user.role !== "instructor") {
+    res.status(403).json({ error: "Only assigned instructors can create project milestones." });
+    return;
+  }
+  const parsed = milestoneBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Please provide a valid milestone title and details." });
+    return;
+  }
+  try {
+    const { projectGroupId, dueAt, ...fields } = parsed.data;
+    if (
+      !(await instructorCanReviewProjectGroup(
+        res.locals.user.id,
+        projectGroupId
+      ))
+    ) {
+      res.status(403).json({
+        error: "You can only create milestones for project groups assigned to you.",
+      });
+      return;
+    }
+    const milestone = await createProjectMilestone({
+      projectGroupId,
+      title: fields.title,
+      description: fields.description ?? null,
+      dueAt: dueAt ? new Date(dueAt) : null,
+      createdBy: res.locals.user.id,
+    });
+    res.status(201).json({ milestone });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateMilestoneProgress(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  if (res.locals.user.role !== "learner") {
+    res.status(403).json({ error: "Only learners can update milestone progress." });
+    return;
+  }
+  const milestoneId = z.string().uuid().safeParse(req.params.id);
+  const parsed = milestoneProgressBody.safeParse(req.body);
+  if (!milestoneId.success || !parsed.success) {
+    res.status(400).json({ error: "Please provide a valid milestone status." });
+    return;
+  }
+  try {
+    const milestone = await getProjectMilestone(milestoneId.data);
+    if (!milestone) {
+      res.status(404).json({ error: "Milestone not found." });
+      return;
+    }
+    if (
+      !(await learnerCanSubmitProject(res.locals.user.id, milestone.projectGroupId))
+    ) {
+      res.status(403).json({ error: "You are not assigned to this project group." });
+      return;
+    }
+    const progress = await updateProjectMilestoneProgress({
+      milestoneId: milestone.id,
+      learnerId: res.locals.user.id,
+      status: parsed.data.status,
+      note: parsed.data.note ?? null,
+    });
+    res.json({ progress });
   } catch (error) {
     next(error);
   }

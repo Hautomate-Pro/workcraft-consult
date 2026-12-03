@@ -1,1 +1,1 @@
-ALTER TABLE "learning_announcements" ADD COLUMN "mentioned_user_ids" jsonb DEFAULT '[]'::jsonb NOT NULL;
+ALTER TABLE "learning_announcements" ADD COLUMN IF NOT EXISTS "mentioned_user_ids" jsonb DEFAULT '[]'::jsonb NOT NULL;

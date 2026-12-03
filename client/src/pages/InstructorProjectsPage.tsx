@@ -3,6 +3,7 @@ import { Container } from "../components/Container";
 import { PageHero } from "../components/PageHero";
 import {
   fetchLearningWorkspace,
+  createProjectMilestone,
   reviewProjectWork,
   type LearningWorkspace,
   type ProjectSubmission,
@@ -19,9 +20,41 @@ export function InstructorProjectsPage() {
   const [workspace, setWorkspace] = useState<LearningWorkspace | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [milestoneTitle, setMilestoneTitle] = useState("");
+  const [milestoneDescription, setMilestoneDescription] = useState("");
+  const [milestoneDueAt, setMilestoneDueAt] = useState("");
+  const [milestoneProjectGroupId, setMilestoneProjectGroupId] = useState("");
+  const [milestoneSaving, setMilestoneSaving] = useState(false);
 
   async function reloadWorkspace() {
     setWorkspace(await fetchLearningWorkspace());
+  }
+
+  async function submitMilestone(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!milestoneProjectGroupId) {
+      setError("Select a project group for the milestone.");
+      return;
+    }
+    setMilestoneSaving(true);
+    setError("");
+    try {
+      await createProjectMilestone({
+        projectGroupId: milestoneProjectGroupId,
+        title: milestoneTitle,
+        description: milestoneDescription || undefined,
+        dueAt: milestoneDueAt ? new Date(milestoneDueAt).toISOString() : undefined,
+      });
+      await reloadWorkspace();
+      setMilestoneTitle("");
+      setMilestoneDescription("");
+      setMilestoneDueAt("");
+      setMilestoneProjectGroupId("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not create the milestone.");
+    } finally {
+      setMilestoneSaving(false);
+    }
   }
 
   useEffect(() => {
@@ -59,6 +92,42 @@ export function InstructorProjectsPage() {
             <p role="status" className="py-16 text-center text-sm text-muted">Loading project submissions…</p>
           ) : workspace?.projectGroups.length ? (
             <div className="space-y-6">
+              <section className="rounded-2xl border border-line bg-surface p-5 sm:p-7">
+                <h2 className="font-display text-lg font-bold text-fg">Create project milestone</h2>
+                <form onSubmit={submitMilestone} className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <label className="grid gap-1 text-sm font-semibold text-fg sm:col-span-2">
+                    Project group
+                    <select
+                      required
+                      value={milestoneProjectGroupId}
+                      onChange={(event) => setMilestoneProjectGroupId(event.target.value)}
+                      className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+                    >
+                      <option value="">Select a project group</option>
+                      {workspace.projectGroups.map((projectGroup) => (
+                        <option key={projectGroup.id} value={projectGroup.id}>
+                          {projectGroup.cohortName} · {projectGroup.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="grid gap-1 text-sm font-semibold text-fg">
+                    Milestone title
+                    <input required minLength={2} maxLength={200} value={milestoneTitle} onChange={(event) => setMilestoneTitle(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                  </label>
+                  <label className="grid gap-1 text-sm font-semibold text-fg">
+                    Due date (optional)
+                    <input type="datetime-local" value={milestoneDueAt} onChange={(event) => setMilestoneDueAt(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                  </label>
+                  <label className="grid gap-1 text-sm font-semibold text-fg sm:col-span-2">
+                    Description (optional)
+                    <textarea maxLength={2000} rows={3} value={milestoneDescription} onChange={(event) => setMilestoneDescription(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
+                  </label>
+                  <button disabled={milestoneSaving} className="min-h-10 justify-self-start rounded-lg bg-brand px-4 py-2 text-sm font-bold text-brand-fg disabled:opacity-60">
+                    {milestoneSaving ? "Creating…" : "Create milestone"}
+                  </button>
+                </form>
+              </section>
               {workspace.projectGroups.map((projectGroup) => {
                 const submissions = workspace.projectSubmissions.filter(
                   (submission) => submission.projectGroupId === projectGroup.id

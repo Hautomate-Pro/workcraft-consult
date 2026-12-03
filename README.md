@@ -59,6 +59,8 @@ npm run db:migrate -w server
 
 The migration command connects to the `DATABASE_URL` in the repository `.env`. Confirm it points to the intended database first; it applies every generated migration that is still pending.
 
+For an existing database, use `db:migrate` only if its Drizzle migration history is established. If it was previously updated with `db:push` or manually run SQL, verify or baseline that history first; otherwise Drizzle may try to replay old migrations against tables that already exist.
+
 Create or update the initial admin account:
 
 ```powershell

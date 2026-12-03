@@ -9,6 +9,8 @@ import {
   learningResources,
   memberships,
   projectGroups,
+  projectMilestones,
+  projectMilestoneProgress,
   projectSubmissions,
   users,
 } from "../db";
@@ -32,6 +34,8 @@ export async function getLearningWorkspace(
       groupLearners: [],
       projectGroups: [],
       projectSubmissions: [],
+      projectMilestones: [],
+      milestoneProgress: [],
     };
   }
   const activeMemberships = await getDb()
@@ -77,6 +81,8 @@ export async function getLearningWorkspace(
       groupLearners: [],
       projectGroups: [],
       projectSubmissions: [],
+      projectMilestones: [],
+      milestoneProgress: [],
     };
   }
 
@@ -195,6 +201,45 @@ export async function getLearningWorkspace(
           )
           .orderBy(desc(projectSubmissions.submittedAt))
       : [];
+  const milestoneRows =
+    projectGroupIds.length > 0
+      ? await getDb()
+          .select({
+            id: projectMilestones.id,
+            projectGroupId: projectMilestones.projectGroupId,
+            title: projectMilestones.title,
+            description: projectMilestones.description,
+            dueAt: projectMilestones.dueAt,
+            createdAt: projectMilestones.createdAt,
+          })
+          .from(projectMilestones)
+          .where(inArray(projectMilestones.projectGroupId, projectGroupIds))
+          .orderBy(asc(projectMilestones.dueAt), asc(projectMilestones.createdAt))
+      : [];
+  const milestoneIds = milestoneRows.map((milestone) => milestone.id);
+  const milestoneProgressRows =
+    milestoneIds.length > 0
+      ? await getDb()
+          .select({
+            id: projectMilestoneProgress.id,
+            milestoneId: projectMilestoneProgress.milestoneId,
+            learnerId: projectMilestoneProgress.learnerId,
+            learnerName: users.fullName,
+            status: projectMilestoneProgress.status,
+            note: projectMilestoneProgress.note,
+            completedAt: projectMilestoneProgress.completedAt,
+            updatedAt: projectMilestoneProgress.updatedAt,
+          })
+          .from(projectMilestoneProgress)
+          .innerJoin(users, eq(projectMilestoneProgress.learnerId, users.id))
+          .where(
+            and(
+              inArray(projectMilestoneProgress.milestoneId, milestoneIds),
+              ...(role === "learner" ? [eq(projectMilestoneProgress.learnerId, userId)] : [])
+            )
+          )
+          .orderBy(desc(projectMilestoneProgress.updatedAt))
+      : [];
 
   return {
     courses: activeMemberships,
@@ -212,6 +257,8 @@ export async function getLearningWorkspace(
     groupLearners,
     projectGroups: projectGroupRows,
     projectSubmissions: projectSubmissionRows,
+    projectMilestones: milestoneRows,
+    milestoneProgress: milestoneProgressRows,
   };
 }
 
@@ -231,6 +278,69 @@ export async function learnerCanSubmitProject(userId: string, projectGroupId: st
     )
     .limit(1);
   return Boolean(membership);
+}
+
+export async function createProjectMilestone(input: {
+  projectGroupId: string;
+  title: string;
+  description: string | null;
+  dueAt: Date | null;
+  createdBy: string;
+}) {
+  const [milestone] = await getDb()
+    .insert(projectMilestones)
+    .values(input)
+    .returning();
+  await getDb().insert(auditEvents).values({
+    actorId: input.createdBy,
+    action: "project_milestone.created",
+    entityType: "project_milestone",
+    entityId: milestone.id,
+    metadata: { projectGroupId: input.projectGroupId },
+  });
+  return milestone;
+}
+
+export async function updateProjectMilestoneProgress(input: {
+  milestoneId: string;
+  learnerId: string;
+  status: "not_started" | "in_progress" | "completed";
+  note: string | null;
+}) {
+  const [progress] = await getDb()
+    .insert(projectMilestoneProgress)
+    .values({
+      ...input,
+      completedAt: input.status === "completed" ? new Date() : null,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: [projectMilestoneProgress.milestoneId, projectMilestoneProgress.learnerId],
+      set: {
+        status: input.status,
+        note: input.note,
+        completedAt: input.status === "completed" ? new Date() : null,
+        updatedAt: new Date(),
+      },
+    })
+    .returning();
+  await getDb().insert(auditEvents).values({
+    actorId: input.learnerId,
+    action: "project_milestone_progress.updated",
+    entityType: "project_milestone_progress",
+    entityId: progress.id,
+    metadata: { milestoneId: input.milestoneId, status: input.status },
+  });
+  return progress;
+}
+
+export async function getProjectMilestone(id: string) {
+  const [milestone] = await getDb()
+    .select()
+    .from(projectMilestones)
+    .where(eq(projectMilestones.id, id))
+    .limit(1);
+  return milestone ?? null;
 }
 
 export async function getProjectSubmissionForLearner(
