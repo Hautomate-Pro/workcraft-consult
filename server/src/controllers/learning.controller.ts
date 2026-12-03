@@ -11,6 +11,7 @@ import {
   getLearningWorkspace,
   getProjectSubmission,
   getProjectSubmissionForLearner,
+  getPublicPortfolio as fetchPublicPortfolio,
   getResourceVersion,
   instructorCanReviewProjectGroup,
   instructorCanManageClassGroup,
@@ -19,6 +20,7 @@ import {
   updateProjectMilestoneProgress,
   reviewProjectSubmission as saveProjectReview,
   saveProjectSubmission,
+  savePortfolioEntry,
 } from "../repositories/learning.repository";
 import { sendLearningAnnouncementEmails } from "../services/email.service";
 
@@ -76,6 +78,14 @@ const milestoneBody = z.object({
 const milestoneProgressBody = z.object({
   status: z.enum(["not_started", "in_progress", "completed"]),
   note: z.string().trim().max(2000).optional(),
+});
+
+const portfolioEntryBody = z.object({
+  reflection: z.string().trim().min(1).max(5000),
+  evidenceUrl: z.string().url().max(2048)
+    .refine((value) => /^https?:\/\//i.test(value))
+    .optional(),
+  isPublic: z.boolean(),
 });
 
 export async function getWorkspace(_req: Request, res: Response, next: NextFunction) {
@@ -462,6 +472,66 @@ export async function updateMilestoneProgress(
       note: parsed.data.note ?? null,
     });
     res.json({ progress });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function saveLearnerPortfolioEntry(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  if (res.locals.user.role !== "learner") {
+    res.status(403).json({ error: "Only learners can manage portfolio entries." });
+    return;
+  }
+  const submissionId = z.string().uuid().safeParse(req.params.submissionId);
+  const parsed = portfolioEntryBody.safeParse(req.body);
+  if (!submissionId.success || !parsed.success) {
+    res.status(400).json({ error: "Please provide a reflection and valid portfolio visibility settings." });
+    return;
+  }
+  try {
+    const submission = await getProjectSubmission(submissionId.data);
+    if (!submission || submission.learnerId !== res.locals.user.id) {
+      res.status(404).json({ error: "Approved project submission not found." });
+      return;
+    }
+    if (submission.status !== "approved") {
+      res.status(409).json({ error: "Only approved project work can be added to your portfolio." });
+      return;
+    }
+    const entry = await savePortfolioEntry({
+      submissionId: submission.id,
+      learnerId: res.locals.user.id,
+      reflection: parsed.data.reflection,
+      evidenceUrl: parsed.data.evidenceUrl ?? null,
+      isPublic: parsed.data.isPublic,
+    });
+    res.json({ entry });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getPublicLearnerPortfolio(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  const learnerId = z.string().uuid().safeParse(req.params.learnerId);
+  if (!learnerId.success) {
+    res.status(404).json({ error: "Portfolio not found." });
+    return;
+  }
+  try {
+    const portfolio = await fetchPublicPortfolio(learnerId.data);
+    if (!portfolio) {
+      res.status(404).json({ error: "This portfolio is not available." });
+      return;
+    }
+    res.json({ portfolio });
   } catch (error) {
     next(error);
   }
