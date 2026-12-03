@@ -40,6 +40,11 @@ export const resourceKind = pgEnum("resource_kind", [
   "recording",
   "link",
 ]);
+export const projectSubmissionStatus = pgEnum("project_submission_status", [
+  "submitted",
+  "revision_requested",
+  "approved",
+]);
 
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -110,6 +115,27 @@ export const projectGroups = pgTable("project_groups", {
   brief: text("brief"),
   createdAt: createdAt(),
 });
+
+export const projectSubmissions = pgTable(
+  "project_submissions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    projectGroupId: uuid("project_group_id").notNull(),
+    learnerId: uuid("learner_id").notNull(),
+    title: text("title").notNull(),
+    summary: text("summary").notNull(),
+    url: text("url").notNull(),
+    status: projectSubmissionStatus("status").notNull().default("submitted"),
+    reviewerFeedback: text("reviewer_feedback"),
+    reviewedBy: uuid("reviewed_by"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("project_submission_group_learner_idx").on(t.projectGroupId, t.learnerId),
+  ]
+);
 
 export const memberships = pgTable(
   "memberships",

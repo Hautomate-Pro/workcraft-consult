@@ -1,8 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "../components/Button";
 import { Container } from "../components/Container";
 import { PageHero } from "../components/PageHero";
-import { fetchLearningWorkspace, type LearningWorkspace } from "../lib/api";
+import {
+  fetchLearningWorkspace,
+  submitProjectWork,
+  type LearningWorkspace,
+  type ProjectGroup,
+  type ProjectSubmission,
+} from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
@@ -12,6 +18,10 @@ export function DashboardPage() {
   const [workspace, setWorkspace] = useState<LearningWorkspace | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  async function reloadWorkspace() {
+    setWorkspace(await fetchLearningWorkspace());
+  }
 
   useEffect(() => {
     let active = true;
@@ -42,8 +52,8 @@ export function DashboardPage() {
         title={`Welcome, ${firstName}`}
         description={
           isInstructor
-            ? "Your assigned cohorts and learning resources."
-            : "Your courses, learning resources and cohort updates."
+            ? "Your assigned cohorts, learning resources and project work."
+            : "Your courses, learning resources, project work and cohort updates."
         }
       />
       <section className="bg-bg py-14 sm:py-16">
@@ -65,9 +75,18 @@ export function DashboardPage() {
                   {workspace?.courses.length ? (
                     <ul className="mt-4 grid gap-3 sm:grid-cols-2">
                       {workspace.courses.map((course) => (
-                        <li key={`${course.cohortId}-${course.classGroupId}`} className="rounded-xl border border-line bg-surface-2 p-4">
+                        <li
+                          key={`${course.cohortId}-${course.classGroupId}-${course.projectGroupId}-${course.membershipRole}`}
+                          className="rounded-xl border border-line bg-surface-2 p-4"
+                        >
                           <h3 className="font-semibold text-fg">{course.courseTitle}</h3>
                           <p className="mt-1 text-sm text-muted">{course.cohortName}</p>
+                          {course.classGroupName && (
+                            <p className="mt-1 text-xs text-muted">Class group: {course.classGroupName}</p>
+                          )}
+                          {course.projectGroupName && (
+                            <p className="mt-1 text-xs text-muted">Project group: {course.projectGroupName}</p>
+                          )}
                           <p className="mt-2 text-xs capitalize text-muted">{course.cohortStatus}</p>
                         </li>
                       ))}
@@ -123,6 +142,33 @@ export function DashboardPage() {
                     </p>
                   )}
                 </section>
+
+                {!isInstructor && (
+                  <section className="rounded-2xl border border-line bg-surface p-6 sm:p-8">
+                    <h2 className="font-display text-lg font-bold text-fg">Project work</h2>
+                    <p className="mt-2 text-sm leading-6 text-muted">
+                      Submit a link to your work and a short summary. You can update it until your instructor approves it.
+                    </p>
+                    {workspace?.projectGroups.length ? (
+                      <div className="mt-5 space-y-4">
+                        {workspace.projectGroups.map((projectGroup) => (
+                          <ProjectSubmissionCard
+                            key={projectGroup.id}
+                            projectGroup={projectGroup}
+                            submission={workspace.projectSubmissions.find(
+                              (item) => item.projectGroupId === projectGroup.id
+                            )}
+                            onSaved={reloadWorkspace}
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-3 text-sm text-muted">
+                        Project briefs will appear here after you are assigned to a project group.
+                      </p>
+                    )}
+                  </section>
+                )}
               </div>
 
               <aside className="space-y-6">
@@ -176,13 +222,132 @@ export function DashboardPage() {
               </div>
             )}
             {isInstructor && (
-              <div className="mt-6">
+              <div className="mt-6 flex flex-wrap gap-3">
                 <Button to="/instructor/resources">Manage course resources</Button>
+                <Button to="/instructor/projects">Review project submissions</Button>
               </div>
             )}
           </div>
         </Container>
       </section>
     </>
+  );
+}
+
+function ProjectSubmissionCard({
+  projectGroup,
+  submission,
+  onSaved,
+}: {
+  projectGroup: ProjectGroup;
+  submission?: ProjectSubmission;
+  onSaved: () => Promise<void>;
+}) {
+  const [title, setTitle] = useState(submission?.title ?? "");
+  const [summary, setSummary] = useState(submission?.summary ?? "");
+  const [url, setUrl] = useState(submission?.url ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      await submitProjectWork({
+        projectGroupId: projectGroup.id,
+        title,
+        summary,
+        url,
+      });
+      await onSaved();
+      setMessage("Your project work was submitted.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not submit your project work.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <article className="rounded-xl border border-line bg-surface-2 p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-accent">
+            {projectGroup.cohortName}
+          </p>
+          <h3 className="mt-1 font-semibold text-fg">{projectGroup.name}</h3>
+        </div>
+        {submission && (
+          <span className="rounded-full bg-brand/15 px-3 py-1 text-xs font-semibold capitalize text-accent">
+            {submission.status.replace(/_/g, " ")}
+          </span>
+        )}
+      </div>
+      {projectGroup.brief && (
+        <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-muted">{projectGroup.brief}</p>
+      )}
+      {submission?.reviewerFeedback && (
+        <div className="mt-4 rounded-lg border border-line bg-surface p-3">
+          <h4 className="text-sm font-semibold text-fg">Instructor feedback</h4>
+          <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-muted">
+            {submission.reviewerFeedback}
+          </p>
+        </div>
+      )}
+      {submission?.status === "approved" && (
+        <p className="mt-3 text-sm text-muted">
+          This submission is approved. Contact your instructor if you need to make a change.
+        </p>
+      )}
+      {error && <p role="alert" className="mt-4 text-sm text-bad">{error}</p>}
+      {message && <p role="status" className="mt-4 text-sm text-accent">{message}</p>}
+      <form onSubmit={handleSubmit} className="mt-4">
+        <fieldset disabled={saving || submission?.status === "approved"} className="grid gap-3">
+          <label className="grid gap-1 text-sm font-semibold text-fg">
+            Project title
+            <input
+              required
+              minLength={2}
+              maxLength={200}
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              className="rounded-lg border border-line bg-surface px-3 py-2"
+            />
+          </label>
+          <label className="grid gap-1 text-sm font-semibold text-fg">
+            Project link
+            <input
+              required
+              type="url"
+              maxLength={2048}
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              className="rounded-lg border border-line bg-surface px-3 py-2"
+            />
+          </label>
+          <label className="grid gap-1 text-sm font-semibold text-fg">
+            Summary
+            <textarea
+              required
+              maxLength={5000}
+              rows={4}
+              value={summary}
+              onChange={(event) => setSummary(event.target.value)}
+              className="rounded-lg border border-line bg-surface px-3 py-2"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={saving || submission?.status === "approved"}
+            className="min-h-10 justify-self-start rounded-lg bg-brand px-4 py-2 text-sm font-bold text-brand-fg disabled:opacity-60"
+          >
+            {saving ? "Submitting…" : submission ? "Update submission" : "Submit project"}
+          </button>
+        </fieldset>
+      </form>
+    </article>
   );
 }

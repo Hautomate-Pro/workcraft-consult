@@ -72,7 +72,9 @@ export type LearningWorkspace = {
   courses: Array<{
     cohortId: string | null;
     classGroupId: string | null;
+    projectGroupId: string | null;
     classGroupName: string | null;
+    projectGroupName: string | null;
     cohortName: string;
     courseTitle: string;
     membershipRole: "learner" | "trainer" | "assessor" | "supervisor";
@@ -114,6 +116,33 @@ export type LearningWorkspace = {
     cohortId: string | null;
     classGroupId: string | null;
   }>;
+  projectGroups: ProjectGroup[];
+  projectSubmissions: ProjectSubmission[];
+};
+
+export type ProjectGroup = {
+  id: string;
+  cohortId: string;
+  cohortName: string;
+  name: string;
+  brief: string | null;
+};
+
+export type ProjectSubmissionStatus = "submitted" | "revision_requested" | "approved";
+
+export type ProjectSubmission = {
+  id: string;
+  projectGroupId: string;
+  projectGroupName: string;
+  learnerId: string;
+  learnerName: string;
+  title: string;
+  summary: string;
+  url: string;
+  status: ProjectSubmissionStatus;
+  reviewerFeedback: string | null;
+  reviewedAt: string | null;
+  submittedAt: string;
 };
 
 export type LearningSetup = {
@@ -407,7 +436,9 @@ export async function fetchLearningWorkspace(): Promise<LearningWorkspace> {
     !Array.isArray(result.workspace.courses) ||
     !Array.isArray(result.workspace.resources) ||
     !Array.isArray(result.workspace.announcements) ||
-    !Array.isArray(result.workspace.groupLearners)
+    !Array.isArray(result.workspace.groupLearners) ||
+    !Array.isArray(result.workspace.projectGroups) ||
+    !Array.isArray(result.workspace.projectSubmissions)
   ) {
     throw new ApiError(500, "The server returned an unexpected response. Please try again.");
   }
@@ -528,6 +559,26 @@ export async function createLearningAnnouncement(payload: {
   }
   throw new ApiError(500, "The server returned an unexpected response. Please try again.");
 }
+
+export const submitProjectWork = (payload: {
+  projectGroupId: string;
+  title: string;
+  summary: string;
+  url: string;
+}) =>
+  request("/api/learning/project-submissions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const reviewProjectWork = (
+  id: string,
+  payload: { status: "revision_requested" | "approved"; feedback?: string }
+) =>
+  request(`/api/learning/project-submissions/${id}/review`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
 
 export const createLearningResourceVersion = (
   id: string,
