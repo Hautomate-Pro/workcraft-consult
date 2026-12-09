@@ -50,6 +50,7 @@ The header provides desktop and mobile navigation. Anonymous visitors see the Le
 - Admin views for interest registrations and contact messages
 - CSV export for interest registrations
 - Learner project submissions with hosted links and written summaries
+- Group milestone deliverables with preserved versions and instructor review
 - Text-based project group discussions and email mentions restricted to active group members
 - Audited cohort lifecycle controls and active learner/instructor group assignment
 - Assigned instructor review, revision requests and approval feedback
@@ -132,7 +133,7 @@ Public visitors can submit general enquiries. Submissions are stored in the data
 
 ### Learner accounts
 
-Learner accounts are authenticated server-side. The dashboard shows cohort resources and announcements, plus project group briefs, individual project submissions and learner-managed portfolio entries. Instructors assigned to a project group as a supervisor or assessor can review submissions and request revisions or approve them. Approved project work can be published to a learner's public portfolio only when the learner opts in.
+Learner accounts are authenticated server-side. The dashboard shows cohort resources and announcements, project group briefs and discussions, milestone progress, and group deliverables with version history. Assigned instructors can request changes or accept group deliverables. Individual project records remain available for portfolio entries, which are private unless the learner opts in to public sharing.
 
 ### Admin accounts
 

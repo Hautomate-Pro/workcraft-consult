@@ -118,6 +118,8 @@ export type LearningWorkspace = {
   }>;
   projectGroups: ProjectGroup[];
   projectSubmissions: ProjectSubmission[];
+  groupDeliverables: GroupDeliverable[];
+  groupDeliverableVersions: GroupDeliverableVersion[];
   projectMilestones: ProjectMilestone[];
   milestoneProgress: MilestoneProgress[];
   portfolioEntries: PortfolioEntry[];
@@ -146,6 +148,38 @@ export type ProjectSubmission = {
   reviewerFeedback: string | null;
   reviewedAt: string | null;
   submittedAt: string;
+};
+
+export type GroupDeliverableStatus = "submitted" | "changes_requested" | "accepted";
+
+export type GroupDeliverable = {
+  id: string;
+  projectGroupId: string;
+  projectGroupName: string;
+  milestoneId: string;
+  milestoneTitle: string;
+  title: string;
+  summary: string;
+  url: string;
+  submittedBy: string;
+  submitterName: string;
+  status: GroupDeliverableStatus;
+  reviewerFeedback: string | null;
+  reviewedAt: string | null;
+  version: number;
+  submittedAt: string;
+};
+
+export type GroupDeliverableVersion = {
+  id: string;
+  deliverableId: string;
+  version: number;
+  title: string;
+  summary: string;
+  url: string;
+  submittedBy: string;
+  submitterName: string;
+  createdAt: string;
 };
 
 export type ProjectGroupMessage = {
@@ -500,6 +534,8 @@ export async function fetchLearningWorkspace(): Promise<LearningWorkspace> {
     !Array.isArray(result.workspace.groupLearners) ||
     !Array.isArray(result.workspace.projectGroups) ||
     !Array.isArray(result.workspace.projectSubmissions) ||
+    !Array.isArray(result.workspace.groupDeliverables) ||
+    !Array.isArray(result.workspace.groupDeliverableVersions) ||
     !Array.isArray(result.workspace.projectMilestones) ||
     !Array.isArray(result.workspace.milestoneProgress) ||
     !Array.isArray(result.workspace.portfolioEntries)
@@ -705,6 +741,27 @@ export const reviewProjectWork = (
   payload: { status: "revision_requested" | "approved"; feedback?: string }
 ) =>
   request(`/api/learning/project-submissions/${id}/review`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
+export const submitGroupDeliverable = (payload: {
+  projectGroupId: string;
+  milestoneId: string;
+  title: string;
+  summary: string;
+  url: string;
+}) =>
+  request("/api/learning/group-deliverables", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const reviewGroupDeliverable = (
+  id: string,
+  payload: { status: "changes_requested" | "accepted"; feedback?: string }
+) =>
+  request(`/api/learning/group-deliverables/${id}/review`, {
     method: "PATCH",
     body: JSON.stringify(payload),
   });

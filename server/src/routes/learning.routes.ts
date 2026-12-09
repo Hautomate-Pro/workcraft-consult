@@ -4,6 +4,7 @@ import {
   createResourceVersion,
   createAnnouncement,
   createProjectSubmission,
+  createGroupDeliverable,
   createMilestone,
   getWorkspace,
   getProjectGroupDiscussion,
@@ -12,6 +13,7 @@ import {
   saveLearnerPortfolioEntry,
   updateMilestoneProgress,
   reviewProjectSubmissionController,
+  reviewGroupDeliverableController,
 } from "../controllers/learning.controller";
 import { requireAuth } from "../middlewares/auth";
 
@@ -24,6 +26,8 @@ router.get("/project-groups/:id/messages", getProjectGroupDiscussion);
 router.post("/project-groups/:id/messages", postProjectGroupMessage);
 router.post("/project-submissions", createProjectSubmission);
 router.patch("/project-submissions/:id/review", reviewProjectSubmissionController);
+router.post("/group-deliverables", createGroupDeliverable);
+router.patch("/group-deliverables/:id/review", reviewGroupDeliverableController);
 router.post("/project-milestones", createMilestone);
 router.patch("/project-milestones/:id/progress", updateMilestoneProgress);
 router.put("/portfolio/:submissionId", saveLearnerPortfolioEntry);

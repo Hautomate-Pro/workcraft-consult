@@ -3,6 +3,7 @@ import { Button } from "../components/Button";
 import { Container } from "../components/Container";
 import { PageHero } from "../components/PageHero";
 import { ProjectGroupDiscussion } from "../components/ProjectGroupDiscussion";
+import { GroupDeliverableWorkspace } from "../components/GroupDeliverableWorkspace";
 import {
   fetchLearningWorkspace,
   savePortfolioEntry,
@@ -152,7 +153,7 @@ export function DashboardPage() {
                   <section className="rounded-2xl border border-line bg-surface p-6 sm:p-8">
                     <h2 className="font-display text-lg font-bold text-fg">Project work</h2>
                     <p className="mt-2 text-sm leading-6 text-muted">
-                      Submit a link to your work and a short summary. You can update it until your instructor approves it.
+                      Work with your project group to submit each milestone. Your instructor can request changes or accept the final version.
                     </p>
                     {workspace?.projectGroups.length ? (
                       <div className="mt-5 space-y-4">
@@ -165,8 +166,12 @@ export function DashboardPage() {
                                 (entry) => entry.submissionId === submission.id
                               )
                             : undefined;
+                          const milestones = workspace.projectMilestones.filter(
+                            (milestone) => milestone.projectGroupId === projectGroup.id
+                          );
                           return (
                             <div key={projectGroup.id} className="space-y-4">
+                              <p className="text-sm font-semibold text-fg">Personal project record (optional)</p>
                               <ProjectSubmissionCard
                                 projectGroup={projectGroup}
                                 submission={submission}
@@ -181,18 +186,37 @@ export function DashboardPage() {
                                   onSaved={reloadWorkspace}
                                 />
                               )}
-                              {workspace.projectMilestones
-                                .filter((milestone) => milestone.projectGroupId === projectGroup.id)
-                                .map((milestone) => (
-                                  <MilestoneProgressCard
-                                    key={milestone.id}
-                                    milestone={milestone}
-                                    progress={workspace.milestoneProgress.find(
-                                      (item) => item.milestoneId === milestone.id
-                                    )}
-                                    onSaved={reloadWorkspace}
-                                  />
-                                ))}
+                              {milestones.length ? (
+                                milestones.map((milestone) => {
+                                  const deliverable = workspace.groupDeliverables.find(
+                                    (item) => item.milestoneId === milestone.id
+                                  );
+                                  return (
+                                    <div key={milestone.id} className="space-y-4">
+                                      <GroupDeliverableWorkspace
+                                        projectGroupId={projectGroup.id}
+                                        milestone={milestone}
+                                        deliverable={deliverable}
+                                        versions={workspace.groupDeliverableVersions.filter(
+                                          (version) => version.deliverableId === deliverable?.id
+                                        )}
+                                        onSaved={reloadWorkspace}
+                                      />
+                                      <MilestoneProgressCard
+                                        milestone={milestone}
+                                        progress={workspace.milestoneProgress.find(
+                                          (item) => item.milestoneId === milestone.id
+                                        )}
+                                        onSaved={reloadWorkspace}
+                                      />
+                                    </div>
+                                  );
+                                })
+                              ) : (
+                                <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">
+                                  Your instructor has not created a project milestone yet. Group deliverables will appear here once they do.
+                                </p>
+                              )}
                             </div>
                           );
                         })}
