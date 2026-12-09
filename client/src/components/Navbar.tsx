@@ -7,11 +7,18 @@ import { Button } from "./Button";
 import { Container } from "./Container";
 import { ThemeToggle } from "./ThemeToggle";
 
+const instructorWorkspaceLinks = [
+  { to: "/dashboard", label: "Dashboard" },
+  { to: "/instructor/resources", label: "Course resources" },
+  { to: "/instructor/projects", label: "Project work" },
+];
+
 export function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
 
+  const primaryNavLinks = user?.role === "instructor" ? instructorWorkspaceLinks : navLinks;
   const areaPath = user?.role === "admin" ? "/admin" : "/dashboard";
   const areaLabel = user?.role === "admin" ? "Admin" : "Dashboard";
 
@@ -35,8 +42,11 @@ export function Navbar() {
           </span>
         </Link>
 
-        <nav aria-label="Main navigation" className="hidden items-center gap-1 lg:flex">
-          {navLinks.map((link) => (
+        <nav
+          aria-label={user?.role === "instructor" ? "Instructor workspace navigation" : "Main navigation"}
+          className="hidden items-center gap-1 lg:flex"
+        >
+          {primaryNavLinks.map((link) => (
             <NavLink key={link.to} to={link.to} end={link.to === "/"} className={linkClass}>
               {link.label}
             </NavLink>
@@ -47,9 +57,11 @@ export function Navbar() {
           <ThemeToggle />
           {user ? (
             <>
-              <Link to={areaPath} className="px-2 text-sm font-semibold text-muted transition hover:text-accent">
-                {areaLabel}
-              </Link>
+              {user.role !== "instructor" && (
+                <Link to={areaPath} className="px-2 text-sm font-semibold text-muted transition hover:text-accent">
+                  {areaLabel}
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={handleSignOut}
@@ -86,7 +98,7 @@ export function Navbar() {
       {menuOpen && (
         <nav id="mobile-navigation" aria-label="Mobile navigation" className="border-t border-line bg-bg px-5 py-4 lg:hidden">
           <div className="mx-auto flex max-w-7xl flex-col gap-1">
-            {navLinks.map((link) => (
+            {primaryNavLinks.map((link) => (
               <NavLink
                 key={link.to}
                 to={link.to}
@@ -101,9 +113,11 @@ export function Navbar() {
             ))}
             {user ? (
               <>
-                <Link to={areaPath} onClick={() => setMenuOpen(false)} className="rounded-lg px-3 py-3 text-sm font-semibold text-fg hover:bg-surface">
-                  {areaLabel}
-                </Link>
+                {user.role !== "instructor" && (
+                  <Link to={areaPath} onClick={() => setMenuOpen(false)} className="rounded-lg px-3 py-3 text-sm font-semibold text-fg hover:bg-surface">
+                    {areaLabel}
+                  </Link>
+                )}
                 <button
                   type="button"
                   onClick={handleSignOut}

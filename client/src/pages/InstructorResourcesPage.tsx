@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { Container } from "../components/Container";
 import { PageHero } from "../components/PageHero";
 import {
@@ -209,7 +210,12 @@ export function InstructorResourcesPage() {
                 <h2 className="font-display text-lg font-bold text-fg">Add a resource</h2>
                 <p className="mt-2 text-sm leading-6 text-muted">Add a hosted link. Choose whether it is visible now or scheduled for later release.</p>
                 {assignedGroups.length === 0 ? (
-                  <p className="mt-5 rounded-lg bg-surface-2 p-4 text-sm text-muted">No class groups are assigned to your instructor account yet.</p>
+                  <p className="mt-5 rounded-lg bg-surface-2 p-4 text-sm leading-6 text-muted">
+                    No class groups are assigned to your instructor account yet. Ask an admin to assign you as a trainer or assessor to a class group. Project milestones and reviews are on{" "}
+                    <Link to="/instructor/projects" className="font-semibold text-accent underline-offset-4 hover:underline">
+                      Project work
+                    </Link>.
+                  </p>
                 ) : (
                   <form onSubmit={submitResource} className="mt-5 grid gap-3">
                     <label className="grid gap-1 text-sm font-semibold text-fg">Assigned class group
@@ -258,7 +264,12 @@ export function InstructorResourcesPage() {
                   <h2 className="font-display text-lg font-bold text-fg">Publish an announcement</h2>
                   <p className="mt-2 text-sm text-muted">Active learners in the selected class group will receive an email alert.</p>
                   {assignedGroups.length === 0 ? (
-                    <p className="mt-3 text-sm text-muted">No class groups are assigned to your instructor account yet.</p>
+                    <p className="mt-3 text-sm leading-6 text-muted">
+                      No class groups are assigned to your instructor account yet. Ask an admin to assign you as a trainer or assessor to a class group. Project milestones and reviews are on{" "}
+                      <Link to="/instructor/projects" className="font-semibold text-accent underline-offset-4 hover:underline">
+                        Project work
+                      </Link>.
+                    </p>
                   ) : (
                     <form onSubmit={submitAnnouncement} className="mt-4 grid gap-3">
                       <label className="grid gap-1 text-sm font-semibold text-fg">Assigned class group
