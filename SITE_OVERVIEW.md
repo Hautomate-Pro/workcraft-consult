@@ -50,7 +50,8 @@ The header provides desktop and mobile navigation. Anonymous visitors see the Le
 - Admin views for interest registrations and contact messages
 - CSV export for interest registrations
 - Learner project submissions with hosted links and written summaries
-- Text-based project group discussions restricted to active group members
+- Text-based project group discussions and email mentions restricted to active group members
+- Audited cohort lifecycle controls and active learner/instructor group assignment
 - Assigned instructor review, revision requests and approval feedback
 - Learner reflections and opt-in public portfolios for approved projects
 - Database-backed form submission and rate limiting
