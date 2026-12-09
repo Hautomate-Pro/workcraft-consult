@@ -82,13 +82,17 @@ The Vite development server proxies `/api` requests to the Express server.
 
 Admins can publish announcements to an entire cohort or a class group. Instructors can publish to class groups they are assigned to. Published announcements appear in learners' dashboards immediately and trigger individual email notifications for active learners assigned to that audience. Mentioned learners receive a personal alert instead of the standard audience email, and see a "Mentioned you" badge in their dashboard. Mention selections are limited to active learners in the chosen audience. Recipient addresses are sent as separate messages.
 
+## Cohort setup
+
+Admins create a course and draft cohort, add class and project groups, assign active learners and instructors to the appropriate groups, then activate the cohort when it is ready to run. Cohorts move through draft, active, completed and archived states in order; each status change requires a reason and is recorded in the audit history.
+
 ## Project submissions and instructor review
 
 Learners assigned to a project group can submit a project title, written summary, and hosted project link from their dashboard. They can update the submission until it is approved. Instructors assigned to that project group as a supervisor or assessor can review the learner's work, request a revision with feedback, or approve it. Project work is submitted individually; the platform stores the link and summary, not uploaded files.
 
-Project submissions and group discussions require the generated Drizzle migrations for `project_submissions`, its status enum, and `project_group_messages`. Apply all pending migrations to the intended database before deploying these features.
+Project submissions and group discussions require the generated Drizzle migrations for `project_submissions`, its status enum, `project_group_messages`, and message mention metadata. Apply all pending migrations to the intended database before deploying these features.
 
-Assigned learners and instructors can also exchange text messages in their project group's discussion. Access is checked against active group membership, and each discussion shows the latest 100 messages. This first increment does not include file sharing, threaded conversations, real-time updates, or email notifications.
+Assigned learners and instructors can exchange text messages in their project group's discussion. Access is checked against active group membership, and each discussion shows the latest 100 messages. Group messages are emailed individually to active group members; selected personal mentions receive a distinct notification. Email delivery uses the existing Resend configuration. File sharing, threaded conversations, and real-time updates are not included yet.
 
 ## Learner portfolios
 

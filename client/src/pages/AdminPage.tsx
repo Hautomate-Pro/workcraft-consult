@@ -19,6 +19,7 @@ import {
   updateUserState,
   updateUserRole,
   updateMessageStatus,
+  updateCohortStatus,
   type AccountState,
   type AdminUserRow,
   type InterestRow,
@@ -29,6 +30,13 @@ import {
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
 type Tab = "signups" | "messages" | "users" | "invitations" | "learning";
+type NextCohortStatus = Exclude<LearningSetup["cohorts"][number]["status"], "draft">;
+
+const nextCohortStatus: Partial<Record<LearningSetup["cohorts"][number]["status"], NextCohortStatus>> = {
+  draft: "active",
+  active: "completed",
+  completed: "archived",
+};
 
 const statusOptions: { value: MessageStatus; label: string }[] = [
   { value: "new", label: "New" },
@@ -258,6 +266,18 @@ export function AdminPage() {
     const reason = window.prompt("Reason for revoking this assignment");
     if (!reason?.trim()) return;
     await runLearningMutation(() => revokeMembership(id, reason.trim()));
+  }
+
+  async function changeCohortStatus(cohort: LearningSetup["cohorts"][number]) {
+    const status = nextCohortStatus[cohort.status];
+    if (!status) return;
+    const reason = window.prompt(
+      `Reason for changing ${cohort.name} from ${cohort.status} to ${status}`
+    );
+    if (!reason?.trim()) return;
+    await runLearningMutation(() =>
+      updateCohortStatus(cohort.id, status, reason.trim())
+    );
   }
 
   async function changeStatus(id: string, status: MessageStatus) {
@@ -653,7 +673,28 @@ export function AdminPage() {
                         <button disabled={saving || !learningSetup?.courses.length} className="min-h-10 rounded-lg bg-brand px-4 py-2 text-sm font-bold text-brand-fg disabled:opacity-60">Create cohort</button>
                       </form>
                       {learningSetup?.cohorts.map((cohort) => (
-                        <p key={cohort.id} className="mt-3 text-sm text-muted">{cohort.name} · {cohort.courseTitle}</p>
+                        <div key={cohort.id} className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line p-3">
+                          <div>
+                            <p className="text-sm font-semibold text-fg">{cohort.name} · {cohort.courseTitle}</p>
+                            <p className="mt-1 text-xs capitalize text-muted">
+                              {cohort.status} · {formatDate(cohort.startDate)} – {formatDate(cohort.endDate)}
+                            </p>
+                          </div>
+                          {nextCohortStatus[cohort.status] && (
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => void changeCohortStatus(cohort)}
+                              className="min-h-9 rounded-lg border border-line px-3 py-2 text-sm font-bold text-fg hover:bg-surface-2 disabled:opacity-60"
+                            >
+                              {cohort.status === "draft"
+                                ? "Activate cohort"
+                                : cohort.status === "active"
+                                  ? "Mark completed"
+                                  : "Archive cohort"}
+                            </button>
+                          )}
+                        </div>
                       ))}
                     </section>
 

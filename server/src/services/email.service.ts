@@ -20,6 +20,12 @@ type AnnouncementEmailInput = {
   body: string;
   recipients: Array<{ email: string; mentioned: boolean }>;
 };
+type ProjectGroupMessageEmailInput = {
+  messageId: string;
+  authorName: string;
+  body: string;
+  recipients: Array<{ email: string; mentioned: boolean }>;
+};
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => {
@@ -228,6 +234,59 @@ export async function sendLearningAnnouncementEmails(
     await sendAnnouncementBatch(
       batch,
       `announcement-${input.announcementId}-${batchIndex}-${batchDigest}`
+    );
+  }
+  return { status: "sent" };
+}
+
+export async function sendProjectGroupMessageEmails(
+  input: ProjectGroupMessageEmailInput
+): Promise<EmailDeliveryResult> {
+  if (!env.RESEND_API_KEY) return { status: "not_configured" };
+  if (!env.RESEND_FROM_EMAIL) {
+    throw new Error("RESEND_FROM_EMAIL must be configured before sending email.");
+  }
+
+  const discussionUrl = new URL("/learner-portal", env.CLIENT_ORIGIN).toString();
+  const safeAuthorName = escapeHtml(input.authorName);
+  const safeBody = escapeHtml(input.body).replace(/\r?\n/g, "<br>");
+  const safeDiscussionUrl = escapeHtml(discussionUrl);
+  const messages = input.recipients.map((recipient) => {
+    const intro = recipient.mentioned
+      ? `${input.authorName} mentioned you in a project group discussion.`
+      : "A new message was posted to your project group discussion.";
+    return {
+      from: `Workcraft Consult <${env.RESEND_FROM_EMAIL}>`,
+      to: [recipient.email],
+      subject: recipient.mentioned
+        ? "You were mentioned in a project group"
+        : "New project group message",
+      text: [
+        intro,
+        "",
+        `${input.authorName}:`,
+        input.body,
+        "",
+        `Sign in to your learning workspace: ${discussionUrl}`,
+      ].join("\n"),
+      html: [
+        `<p>${escapeHtml(intro)}</p>`,
+        `<p><strong>${safeAuthorName}:</strong></p>`,
+        `<p>${safeBody}</p>`,
+        `<p><a href="${safeDiscussionUrl}">Sign in to your learning workspace</a></p>`,
+      ].join(""),
+    };
+  });
+
+  for (let offset = 0, batchIndex = 0; offset < messages.length; offset += 100, batchIndex += 1) {
+    const batch = messages.slice(offset, offset + 100);
+    const batchDigest = createHash("sha256")
+      .update(JSON.stringify(batch))
+      .digest("hex")
+      .slice(0, 20);
+    await sendAnnouncementBatch(
+      batch,
+      `project-group-message-${input.messageId}-${batchIndex}-${batchDigest}`
     );
   }
   return { status: "sent" };

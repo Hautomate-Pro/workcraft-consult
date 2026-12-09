@@ -154,7 +154,13 @@ export type ProjectGroupMessage = {
   authorId: string;
   authorName: string;
   body: string;
+  mentionedUserIds: string[];
   createdAt: string;
+};
+
+export type ProjectGroupMember = {
+  userId: string;
+  fullName: string;
 };
 
 export type ProjectMilestone = {
@@ -198,6 +204,8 @@ export type PublicPortfolio = {
   }>;
 };
 
+export type CohortStatus = "draft" | "active" | "completed" | "archived";
+
 export type LearningSetup = {
   courses: Array<{
     id: string;
@@ -215,7 +223,7 @@ export type LearningSetup = {
     startDate: string;
     endDate: string;
     timezone: string;
-    status: string;
+    status: CohortStatus;
   }>;
   classGroups: Array<{ id: string; cohortId: string; name: string; createdAt: string }>;
   projectGroups: Array<{
@@ -509,32 +517,51 @@ function isProjectGroupMessage(value: unknown): value is ProjectGroupMessage {
     typeof value.authorId === "string" &&
     typeof value.authorName === "string" &&
     typeof value.body === "string" &&
+    Array.isArray(value.mentionedUserIds) &&
+    value.mentionedUserIds.every((id) => typeof id === "string") &&
     typeof value.createdAt === "string"
+  );
+}
+
+function isProjectGroupMember(value: unknown): value is ProjectGroupMember {
+  return (
+    isRecord(value) &&
+    typeof value.userId === "string" &&
+    typeof value.fullName === "string"
   );
 }
 
 export async function fetchProjectGroupMessages(
   projectGroupId: string
-): Promise<ProjectGroupMessage[]> {
+): Promise<{ messages: ProjectGroupMessage[]; members: ProjectGroupMember[] }> {
   const result = await request(`/api/learning/project-groups/${projectGroupId}/messages`);
-  if (!Array.isArray(result.messages) || !result.messages.every(isProjectGroupMessage)) {
+  if (
+    !Array.isArray(result.messages) ||
+    !result.messages.every(isProjectGroupMessage) ||
+    !Array.isArray(result.members) ||
+    !result.members.every(isProjectGroupMember)
+  ) {
     throw new ApiError(500, "The server returned an unexpected response. Please try again.");
   }
-  return result.messages;
+  return { messages: result.messages, members: result.members };
 }
 
 export async function sendProjectGroupMessage(
   projectGroupId: string,
-  body: string
-): Promise<ProjectGroupMessage> {
+  body: string,
+  mentionedUserIds: string[]
+): Promise<{ message: ProjectGroupMessage; notificationMessage: string }> {
   const result = await request(`/api/learning/project-groups/${projectGroupId}/messages`, {
     method: "POST",
-    body: JSON.stringify({ body }),
+    body: JSON.stringify({ body, mentionedUserIds }),
   });
-  if (!isProjectGroupMessage(result.message)) {
+  if (
+    !isProjectGroupMessage(result.message) ||
+    typeof result.notificationMessage !== "string"
+  ) {
     throw new ApiError(500, "The server returned an unexpected response. Please try again.");
   }
-  return result.message;
+  return { message: result.message, notificationMessage: result.notificationMessage };
 }
 
 export async function fetchLearningSetup(): Promise<LearningSetup> {
@@ -564,6 +591,16 @@ export const createCohort = (payload: {
   endDate: string;
   timezone: string;
 }) => request("/api/admin/cohorts", { method: "POST", body: JSON.stringify(payload) });
+
+export const updateCohortStatus = (
+  cohortId: string,
+  status: Exclude<CohortStatus, "draft">,
+  reason: string
+) =>
+  request(`/api/admin/cohorts/${cohortId}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status, reason }),
+  });
 
 export const createClassGroup = (cohortId: string, name: string) =>
   request(`/api/admin/cohorts/${cohortId}/class-groups`, {

@@ -339,6 +339,7 @@ export async function getProjectGroupMessages(projectGroupId: string) {
       authorId: projectGroupMessages.authorId,
       authorName: users.fullName,
       body: projectGroupMessages.body,
+      mentionedUserIds: projectGroupMessages.mentionedUserIds,
       createdAt: projectGroupMessages.createdAt,
     })
     .from(projectGroupMessages)
@@ -353,12 +354,35 @@ export async function createProjectGroupMessage(input: {
   projectGroupId: string;
   authorId: string;
   body: string;
+  mentionedUserIds: string[];
 }) {
   const [message] = await getDb()
     .insert(projectGroupMessages)
     .values(input)
     .returning();
   return message;
+}
+
+export async function getProjectGroupRecipients(projectGroupId: string) {
+  const now = new Date();
+  return getDb()
+    .selectDistinct({
+      userId: users.id,
+      fullName: users.fullName,
+      email: users.email,
+    })
+    .from(memberships)
+    .innerJoin(users, eq(memberships.userId, users.id))
+    .where(
+      and(
+        eq(memberships.projectGroupId, projectGroupId),
+        inArray(memberships.role, ["learner", "trainer", "assessor", "supervisor"]),
+        eq(users.accountState, "active"),
+        lte(memberships.startAt, now),
+        or(isNull(memberships.endAt), gt(memberships.endAt, now))
+      )
+    )
+    .orderBy(asc(users.fullName), asc(users.id));
 }
 
 export async function createProjectMilestone(input: {

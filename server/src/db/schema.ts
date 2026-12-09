@@ -147,6 +147,7 @@ export const projectGroupMessages = pgTable("project_group_messages", {
   projectGroupId: uuid("project_group_id").notNull(),
   authorId: uuid("author_id").notNull(),
   body: text("body").notNull(),
+  mentionedUserIds: jsonb("mentioned_user_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   createdAt: createdAt(),
 });
 

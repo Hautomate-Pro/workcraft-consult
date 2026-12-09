@@ -200,6 +200,44 @@ export async function createCohort(
   return cohort;
 }
 
+export async function setCohortStatus(
+  actorId: string,
+  cohortId: string,
+  status: "active" | "completed" | "archived",
+  reason: string
+): Promise<"updated" | "not_found" | "invalid_transition"> {
+  const [cohort] = await getDb()
+    .select({ id: cohorts.id, status: cohorts.status })
+    .from(cohorts)
+    .where(eq(cohorts.id, cohortId))
+    .limit(1);
+  if (!cohort) return "not_found";
+
+  const nextStatus: Record<typeof cohort.status, string[]> = {
+    draft: ["active"],
+    active: ["completed"],
+    completed: ["archived"],
+    archived: [],
+  };
+  if (!nextStatus[cohort.status]?.includes(status)) return "invalid_transition";
+
+  const updated = await getDb()
+    .update(cohorts)
+    .set({ status })
+    .where(and(eq(cohorts.id, cohortId), eq(cohorts.status, cohort.status)))
+    .returning({ id: cohorts.id });
+  if (updated.length === 0) return "invalid_transition";
+  await getDb().insert(auditEvents).values({
+    actorId,
+    action: `cohort.status_${status}`,
+    entityType: "cohort",
+    entityId: cohortId,
+    reason,
+    metadata: { previousStatus: cohort.status, status },
+  });
+  return "updated";
+}
+
 export async function createClassGroup(
   actorId: string,
   cohortId: string,

@@ -11,6 +11,7 @@ import {
   getLearningAnnouncementRecipients,
   getLearningWorkspace,
   getProjectGroupMessages as fetchProjectGroupMessages,
+  getProjectGroupRecipients,
   getProjectSubmission,
   getProjectSubmissionForLearner,
   getPublicPortfolio as fetchPublicPortfolio,
@@ -25,7 +26,10 @@ import {
   saveProjectSubmission,
   savePortfolioEntry,
 } from "../repositories/learning.repository";
-import { sendLearningAnnouncementEmails } from "../services/email.service";
+import {
+  sendLearningAnnouncementEmails,
+  sendProjectGroupMessageEmails,
+} from "../services/email.service";
 
 const resourceBody = z.object({
   cohortId: z.string().uuid(),
@@ -63,6 +67,8 @@ const projectSubmissionBody = z.object({
 
 const projectGroupMessageBody = z.object({
   body: z.string().trim().min(1).max(2000),
+  mentionedUserIds: z.array(z.string().uuid()).max(100).default([])
+    .transform((ids) => [...new Set(ids)]),
 });
 
 const projectReviewBody = z
@@ -383,7 +389,14 @@ export async function getProjectGroupDiscussion(
       res.status(403).json({ error: "You are not assigned to this project group." });
       return;
     }
-    res.json({ messages: await fetchProjectGroupMessages(projectGroupId.data) });
+    const [messages, recipients] = await Promise.all([
+      fetchProjectGroupMessages(projectGroupId.data),
+      getProjectGroupRecipients(projectGroupId.data),
+    ]);
+    res.json({
+      messages,
+      members: recipients.map(({ userId, fullName }) => ({ userId, fullName })),
+    });
   } catch (error) {
     next(error);
   }
@@ -408,13 +421,56 @@ export async function postProjectGroupMessage(
       res.status(403).json({ error: "You are not assigned to this project group." });
       return;
     }
+    const recipients = await getProjectGroupRecipients(projectGroupId.data);
+    const recipientIds = new Set(recipients.map((recipient) => recipient.userId));
+    if (parsed.data.mentionedUserIds.some((userId) => !recipientIds.has(userId))) {
+      res.status(400).json({
+        error: "You can only mention active members of this project group.",
+      });
+      return;
+    }
+
     const message = await saveProjectGroupMessage({
       projectGroupId: projectGroupId.data,
       authorId: actor.id,
       body: parsed.data.body,
+      mentionedUserIds: parsed.data.mentionedUserIds,
     });
+    const notificationRecipients = recipients.filter(
+      (recipient) =>
+        recipient.userId !== actor.id ||
+        parsed.data.mentionedUserIds.includes(actor.id)
+    );
+    let notificationStatus: "sent" | "not_configured" | "failed" | "no_recipients";
+    try {
+      notificationStatus =
+        notificationRecipients.length === 0
+          ? "no_recipients"
+          : (await sendProjectGroupMessageEmails({
+              messageId: message.id,
+              authorName: actor.fullName,
+              body: message.body,
+              recipients: notificationRecipients.map((recipient) => ({
+                email: recipient.email,
+                mentioned: parsed.data.mentionedUserIds.includes(recipient.userId),
+              })),
+            })).status;
+    } catch (error) {
+      console.error("Project group message email delivery failed.", error);
+      notificationStatus = "failed";
+    }
+    const notificationMessage =
+      notificationStatus === "sent"
+        ? `Message sent and emailed to ${notificationRecipients.length} group member${notificationRecipients.length === 1 ? "" : "s"}.`
+        : notificationStatus === "not_configured"
+          ? "Message sent, but email is not configured."
+          : notificationStatus === "failed"
+            ? "Message sent, but email delivery failed. Group members can still read it in their workspace."
+            : "Message sent; no other active group members are assigned.";
     res.status(201).json({
       message: { ...message, authorName: actor.fullName },
+      notificationStatus,
+      notificationMessage,
     });
   } catch (error) {
     next(error);

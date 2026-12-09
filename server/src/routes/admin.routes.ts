@@ -12,6 +12,7 @@ import {
   updateUserRole,
   postClassGroup,
   postCohort,
+  patchCohortStatus,
   postCourse,
   postMembership,
   postProjectGroup,
@@ -36,6 +37,7 @@ router.patch("/invitations/:id/revoke", patchInvitationRevoke);
 router.get("/learning-setup", getLearningSetup);
 router.post("/courses", postCourse);
 router.post("/cohorts", postCohort);
+router.patch("/cohorts/:id/status", patchCohortStatus);
 router.post("/cohorts/:id/class-groups", postClassGroup);
 router.post("/cohorts/:id/project-groups", postProjectGroup);
 router.post("/memberships", postMembership);

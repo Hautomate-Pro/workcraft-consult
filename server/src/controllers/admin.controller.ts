@@ -15,6 +15,7 @@ import {
   revokeMembership,
   setUserRole,
   setUserAccountState,
+  setCohortStatus,
   setMessageStatus,
 } from "../repositories/admin.repository";
 import {
@@ -45,6 +46,10 @@ const cohortBody = z.object({
   startDate: z.string().datetime(),
   endDate: z.string().datetime(),
   timezone: z.string().trim().min(1).max(80),
+});
+const cohortStatusBody = z.object({
+  status: z.enum(["active", "completed", "archived"]),
+  reason: z.string().trim().min(3).max(1000),
 });
 const groupBody = z.object({
   name: z.string().trim().min(2).max(120),
@@ -268,6 +273,36 @@ export async function postCohort(req: Request, res: Response, next: NextFunction
       endDate,
     });
     res.status(201).json({ cohort });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function patchCohortStatus(req: Request, res: Response, next: NextFunction) {
+  const id = idParam.safeParse(req.params.id);
+  const parsed = cohortStatusBody.safeParse(req.body);
+  if (!id.success || !parsed.success) {
+    res.status(400).json({ error: "Provide a valid cohort status and reason." });
+    return;
+  }
+  try {
+    const result = await setCohortStatus(
+      res.locals.user.id,
+      id.data,
+      parsed.data.status,
+      parsed.data.reason
+    );
+    if (result === "not_found") {
+      res.status(404).json({ error: "Cohort not found." });
+      return;
+    }
+    if (result === "invalid_transition") {
+      res.status(409).json({
+        error: "Cohorts can only move from draft to active, active to completed, and completed to archived.",
+      });
+      return;
+    }
+    res.json({ ok: true });
   } catch (error) {
     next(error);
   }
