@@ -88,9 +88,9 @@ Admins create a course and draft cohort, add class and project groups, assign ac
 
 ## Project submissions and instructor review
 
-Learners assigned to a project group can submit a project title, written summary, and hosted project link from their dashboard. They can update the submission until it is approved. Instructors assigned to that project group as a supervisor or assessor can review the learner's work, request a revision with feedback, or approve it. Project work is submitted individually; the platform stores the link and summary, not uploaded files.
+Learners assigned to a project group can submit a shared deliverable for each instructor-created milestone. Each submission stores a title, written summary, and hosted project link; new versions preserve the previous links and summaries. Assigned instructors can request changes with feedback or accept the deliverable. Accepted deliverables are locked, and milestone deadlines close submissions. The platform stores links and summaries, not uploaded files. Existing individual project records remain available for portfolio evidence.
 
-Project submissions and group discussions require the generated Drizzle migrations for `project_submissions`, its status enum, `project_group_messages`, and message mention metadata. Apply all pending migrations to the intended database before deploying these features.
+Group deliverables require the generated Drizzle migration `0012_misty_beast.sql`. Project submissions and group discussions also require their earlier migrations. Apply pending migrations to the intended database before deploying these features; verify the target Neon branch first.
 
 Assigned learners and instructors can exchange text messages in their project group's discussion. Access is checked against active group membership, and each discussion shows the latest 100 messages. Group messages are emailed individually to active group members; selected personal mentions receive a distinct notification. Email delivery uses the existing Resend configuration. File sharing, threaded conversations, and real-time updates are not included yet.
 

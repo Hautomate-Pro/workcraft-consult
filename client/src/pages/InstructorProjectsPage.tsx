@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Container } from "../components/Container";
 import { PageHero } from "../components/PageHero";
 import { ProjectGroupDiscussion } from "../components/ProjectGroupDiscussion";
+import { GroupDeliverableReviewCard } from "../components/GroupDeliverableWorkspace";
 import {
   fetchLearningWorkspace,
   createProjectMilestone,
@@ -133,6 +134,9 @@ export function InstructorProjectsPage() {
                 const submissions = workspace.projectSubmissions.filter(
                   (submission) => submission.projectGroupId === projectGroup.id
                 );
+                const deliverables = workspace.groupDeliverables.filter(
+                  (deliverable) => deliverable.projectGroupId === projectGroup.id
+                );
                 return (
                   <section key={projectGroup.id} className="rounded-2xl border border-line bg-surface p-5 sm:p-7">
                     <p className="text-xs font-semibold uppercase tracking-wider text-accent">
@@ -147,6 +151,26 @@ export function InstructorProjectsPage() {
                     <div className="mt-5">
                       <ProjectGroupDiscussion projectGroupId={projectGroup.id} />
                     </div>
+                    <div className="mt-5">
+                      <h3 className="font-semibold text-fg">Group milestone deliverables</h3>
+                      {deliverables.length ? (
+                        <div className="mt-3 space-y-4">
+                          {deliverables.map((deliverable) => (
+                            <GroupDeliverableReviewCard
+                              key={deliverable.id}
+                              deliverable={deliverable}
+                              versions={workspace.groupDeliverableVersions.filter(
+                                (version) => version.deliverableId === deliverable.id
+                              )}
+                              onReviewed={reloadWorkspace}
+                            />
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-sm text-muted">No group deliverables have been submitted yet.</p>
+                      )}
+                    </div>
+                    <h3 className="mt-5 font-semibold text-fg">Individual project records</h3>
                     {submissions.length ? (
                       <div className="mt-5 space-y-4">
                         {submissions.map((submission) => (

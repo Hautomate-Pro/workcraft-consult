@@ -1,10 +1,12 @@
-import { and, asc, desc, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import {
   auditEvents,
   classGroups,
   cohorts,
   courses,
   getDb,
+  groupDeliverables,
+  groupDeliverableVersions,
   learningAnnouncements,
   learningResources,
   memberships,
@@ -36,6 +38,8 @@ export async function getLearningWorkspace(
       groupLearners: [],
       projectGroups: [],
       projectSubmissions: [],
+      groupDeliverables: [],
+      groupDeliverableVersions: [],
       projectMilestones: [],
       milestoneProgress: [],
       portfolioEntries: [],
@@ -84,6 +88,8 @@ export async function getLearningWorkspace(
       groupLearners: [],
       projectGroups: [],
       projectSubmissions: [],
+      groupDeliverables: [],
+      groupDeliverableVersions: [],
       projectMilestones: [],
       milestoneProgress: [],
       portfolioEntries: [],
@@ -205,6 +211,53 @@ export async function getLearningWorkspace(
           )
           .orderBy(desc(projectSubmissions.submittedAt))
       : [];
+  const groupDeliverableRows =
+    projectGroupIds.length > 0
+      ? await getDb()
+          .select({
+            id: groupDeliverables.id,
+            projectGroupId: groupDeliverables.projectGroupId,
+            projectGroupName: projectGroups.name,
+            milestoneId: groupDeliverables.milestoneId,
+            milestoneTitle: projectMilestones.title,
+            title: groupDeliverables.title,
+            summary: groupDeliverables.summary,
+            url: groupDeliverables.url,
+            submittedBy: groupDeliverables.submittedBy,
+            submitterName: users.fullName,
+            status: groupDeliverables.status,
+            reviewerFeedback: groupDeliverables.reviewerFeedback,
+            reviewedAt: groupDeliverables.reviewedAt,
+            version: groupDeliverables.version,
+            submittedAt: groupDeliverables.submittedAt,
+          })
+          .from(groupDeliverables)
+          .innerJoin(projectGroups, eq(groupDeliverables.projectGroupId, projectGroups.id))
+          .innerJoin(projectMilestones, eq(groupDeliverables.milestoneId, projectMilestones.id))
+          .innerJoin(users, eq(groupDeliverables.submittedBy, users.id))
+          .where(inArray(groupDeliverables.projectGroupId, projectGroupIds))
+          .orderBy(desc(groupDeliverables.submittedAt))
+      : [];
+  const groupDeliverableIds = groupDeliverableRows.map((deliverable) => deliverable.id);
+  const groupDeliverableVersionRows =
+    groupDeliverableIds.length > 0
+      ? await getDb()
+          .select({
+            id: groupDeliverableVersions.id,
+            deliverableId: groupDeliverableVersions.deliverableId,
+            version: groupDeliverableVersions.version,
+            title: groupDeliverableVersions.title,
+            summary: groupDeliverableVersions.summary,
+            url: groupDeliverableVersions.url,
+            submittedBy: groupDeliverableVersions.submittedBy,
+            submitterName: users.fullName,
+            createdAt: groupDeliverableVersions.createdAt,
+          })
+          .from(groupDeliverableVersions)
+          .innerJoin(users, eq(groupDeliverableVersions.submittedBy, users.id))
+          .where(inArray(groupDeliverableVersions.deliverableId, groupDeliverableIds))
+          .orderBy(desc(groupDeliverableVersions.version))
+      : [];
   const milestoneRows =
     projectGroupIds.length > 0
       ? await getDb()
@@ -286,6 +339,8 @@ export async function getLearningWorkspace(
     groupLearners,
     projectGroups: projectGroupRows,
     projectSubmissions: projectSubmissionRows,
+    groupDeliverables: groupDeliverableRows,
+    groupDeliverableVersions: groupDeliverableVersionRows,
     projectMilestones: milestoneRows,
     milestoneProgress: milestoneProgressRows,
     portfolioEntries: portfolioEntryRows,
@@ -446,6 +501,139 @@ export async function getProjectMilestone(id: string) {
     .where(eq(projectMilestones.id, id))
     .limit(1);
   return milestone ?? null;
+}
+
+export async function getGroupDeliverableForMilestone(
+  projectGroupId: string,
+  milestoneId: string
+) {
+  const [deliverable] = await getDb()
+    .select()
+    .from(groupDeliverables)
+    .where(
+      and(
+        eq(groupDeliverables.projectGroupId, projectGroupId),
+        eq(groupDeliverables.milestoneId, milestoneId)
+      )
+    )
+    .limit(1);
+  return deliverable ?? null;
+}
+
+export async function getGroupDeliverable(id: string) {
+  const [deliverable] = await getDb()
+    .select()
+    .from(groupDeliverables)
+    .where(eq(groupDeliverables.id, id))
+    .limit(1);
+  return deliverable ?? null;
+}
+
+export async function saveGroupDeliverable(input: {
+  projectGroupId: string;
+  milestoneId: string;
+  learnerId: string;
+  title: string;
+  summary: string;
+  url: string;
+}) {
+  const now = new Date();
+  const [created] = await getDb()
+    .insert(groupDeliverables)
+    .values({
+      projectGroupId: input.projectGroupId,
+      milestoneId: input.milestoneId,
+      submittedBy: input.learnerId,
+      title: input.title,
+      summary: input.summary,
+      url: input.url,
+      submittedAt: now,
+    })
+    .onConflictDoNothing({
+      target: [groupDeliverables.projectGroupId, groupDeliverables.milestoneId],
+    })
+    .returning();
+
+  let deliverable = created;
+  if (!deliverable) {
+    const [updated] = await getDb()
+      .update(groupDeliverables)
+      .set({
+        submittedBy: input.learnerId,
+        title: input.title,
+        summary: input.summary,
+        url: input.url,
+        status: "submitted",
+        reviewerFeedback: null,
+        reviewedBy: null,
+        reviewedAt: null,
+        version: sql`${groupDeliverables.version} + 1`,
+        submittedAt: now,
+      })
+      .where(
+        and(
+          eq(groupDeliverables.projectGroupId, input.projectGroupId),
+          eq(groupDeliverables.milestoneId, input.milestoneId),
+          ne(groupDeliverables.status, "accepted")
+        )
+      )
+      .returning();
+    deliverable = updated;
+  }
+  if (!deliverable) return null;
+
+  await getDb().insert(groupDeliverableVersions).values({
+    deliverableId: deliverable.id,
+    version: deliverable.version,
+    title: input.title,
+    summary: input.summary,
+    url: input.url,
+    submittedBy: input.learnerId,
+  });
+  await getDb().insert(auditEvents).values({
+    actorId: input.learnerId,
+    action: "group_deliverable.submitted",
+    entityType: "group_deliverable",
+    entityId: deliverable.id,
+    metadata: {
+      projectGroupId: input.projectGroupId,
+      milestoneId: input.milestoneId,
+      version: deliverable.version,
+    },
+  });
+  return deliverable;
+}
+
+export async function reviewGroupDeliverable(input: {
+  id: string;
+  reviewerId: string;
+  status: "changes_requested" | "accepted";
+  feedback: string | null;
+}) {
+  const [deliverable] = await getDb()
+    .update(groupDeliverables)
+    .set({
+      status: input.status,
+      reviewerFeedback: input.feedback,
+      reviewedBy: input.reviewerId,
+      reviewedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(groupDeliverables.id, input.id),
+        ne(groupDeliverables.status, "accepted")
+      )
+    )
+    .returning();
+  if (!deliverable) return null;
+  await getDb().insert(auditEvents).values({
+    actorId: input.reviewerId,
+    action: `group_deliverable.${input.status}`,
+    entityType: "group_deliverable",
+    entityId: deliverable.id,
+    metadata: { version: deliverable.version },
+  });
+  return deliverable;
 }
 
 export async function getProjectSubmissionForLearner(

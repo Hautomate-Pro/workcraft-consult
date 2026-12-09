@@ -8,6 +8,8 @@ import {
   createProjectMilestone,
   createLearningAnnouncement,
   createProjectGroupMessage as saveProjectGroupMessage,
+  getGroupDeliverable,
+  getGroupDeliverableForMilestone,
   getLearningAnnouncementRecipients,
   getLearningWorkspace,
   getProjectGroupMessages as fetchProjectGroupMessages,
@@ -23,6 +25,8 @@ import {
   getProjectMilestone,
   updateProjectMilestoneProgress,
   reviewProjectSubmission as saveProjectReview,
+  reviewGroupDeliverable as saveGroupDeliverableReview,
+  saveGroupDeliverable,
   saveProjectSubmission,
   savePortfolioEntry,
 } from "../repositories/learning.repository";
@@ -79,6 +83,24 @@ const projectReviewBody = z
   .refine(
     (value) => value.status !== "revision_requested" || Boolean(value.feedback),
     { message: "Feedback is required when requesting a revision." }
+  );
+
+const groupDeliverableBody = z.object({
+  projectGroupId: z.string().uuid(),
+  milestoneId: z.string().uuid(),
+  title: z.string().trim().min(2).max(200),
+  summary: z.string().trim().min(1).max(5000),
+  url: z.string().url().max(2048).refine((value) => /^https?:\/\//i.test(value)),
+});
+
+const groupDeliverableReviewBody = z
+  .object({
+    status: z.enum(["changes_requested", "accepted"]),
+    feedback: z.string().trim().max(5000).optional(),
+  })
+  .refine(
+    (value) => value.status !== "changes_requested" || Boolean(value.feedback),
+    { message: "Feedback is required when requesting changes." }
   );
 
 const milestoneBody = z.object({
@@ -358,6 +380,61 @@ export async function createProjectSubmission(
   }
 }
 
+export async function createGroupDeliverable(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  if (res.locals.user.role !== "learner") {
+    res.status(403).json({ error: "Only learners can submit group deliverables." });
+    return;
+  }
+  const parsed = groupDeliverableBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Please provide a title, summary and valid deliverable link." });
+    return;
+  }
+  try {
+    const learnerId = res.locals.user.id;
+    const { projectGroupId, milestoneId, ...fields } = parsed.data;
+    if (!(await learnerCanSubmitProject(learnerId, projectGroupId))) {
+      res.status(403).json({ error: "You are not assigned to this project group." });
+      return;
+    }
+    const milestone = await getProjectMilestone(milestoneId);
+    if (!milestone || milestone.projectGroupId !== projectGroupId) {
+      res.status(404).json({ error: "Milestone not found for this project group." });
+      return;
+    }
+    if (milestone.dueAt && milestone.dueAt.getTime() <= Date.now()) {
+      res.status(409).json({ error: "The deadline for this milestone has passed." });
+      return;
+    }
+    const existing = await getGroupDeliverableForMilestone(projectGroupId, milestoneId);
+    if (existing?.status === "accepted") {
+      res.status(409).json({
+        error: "This group deliverable was accepted and can no longer be changed.",
+      });
+      return;
+    }
+    const deliverable = await saveGroupDeliverable({
+      ...fields,
+      projectGroupId,
+      milestoneId,
+      learnerId,
+    });
+    if (!deliverable) {
+      res.status(409).json({
+        error: "This group deliverable was accepted and can no longer be changed.",
+      });
+      return;
+    }
+    res.status(201).json({ deliverable });
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function canAccessProjectGroup(userId: string, role: string, projectGroupId: string) {
   if (role === "learner") {
     return learnerCanSubmitProject(userId, projectGroupId);
@@ -525,6 +602,56 @@ export async function reviewProjectSubmissionController(
       return;
     }
     res.json({ submission: reviewed });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function reviewGroupDeliverableController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  if (res.locals.user.role !== "instructor") {
+    res.status(403).json({ error: "Only assigned instructors can review group deliverables." });
+    return;
+  }
+  const id = z.string().uuid().safeParse(req.params.id);
+  const parsed = groupDeliverableReviewBody.safeParse(req.body);
+  if (!id.success || !parsed.success) {
+    res.status(400).json({
+      error: "Choose an outcome and provide feedback when requesting changes.",
+    });
+    return;
+  }
+  try {
+    const deliverable = await getGroupDeliverable(id.data);
+    if (!deliverable) {
+      res.status(404).json({ error: "Group deliverable not found." });
+      return;
+    }
+    if (
+      !(await instructorCanReviewProjectGroup(
+        res.locals.user.id,
+        deliverable.projectGroupId
+      ))
+    ) {
+      res.status(403).json({
+        error: "You can only review deliverables for project groups assigned to you.",
+      });
+      return;
+    }
+    const reviewed = await saveGroupDeliverableReview({
+      id: deliverable.id,
+      reviewerId: res.locals.user.id,
+      status: parsed.data.status,
+      feedback: parsed.data.feedback || null,
+    });
+    if (!reviewed) {
+      res.status(409).json({ error: "This accepted deliverable can no longer be changed." });
+      return;
+    }
+    res.json({ deliverable: reviewed });
   } catch (error) {
     next(error);
   }

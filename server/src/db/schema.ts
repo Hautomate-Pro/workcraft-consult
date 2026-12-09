@@ -45,6 +45,11 @@ export const projectSubmissionStatus = pgEnum("project_submission_status", [
   "revision_requested",
   "approved",
 ]);
+export const groupDeliverableStatus = pgEnum("group_deliverable_status", [
+  "submitted",
+  "changes_requested",
+  "accepted",
+]);
 export const projectMilestoneStatus = pgEnum("project_milestone_status", [
   "not_started",
   "in_progress",
@@ -174,6 +179,46 @@ export const projectMilestones = pgTable("project_milestones", {
   createdBy: uuid("created_by").notNull(),
   createdAt: createdAt(),
 });
+
+export const groupDeliverables = pgTable(
+  "group_deliverables",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    projectGroupId: uuid("project_group_id").notNull(),
+    milestoneId: uuid("milestone_id").notNull(),
+    title: text("title").notNull(),
+    summary: text("summary").notNull(),
+    url: text("url").notNull(),
+    submittedBy: uuid("submitted_by").notNull(),
+    status: groupDeliverableStatus("status").notNull().default("submitted"),
+    reviewerFeedback: text("reviewer_feedback"),
+    reviewedBy: uuid("reviewed_by"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    version: integer("version").notNull().default(1),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("group_deliverable_group_milestone_idx").on(t.projectGroupId, t.milestoneId),
+  ]
+);
+
+export const groupDeliverableVersions = pgTable(
+  "group_deliverable_versions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    deliverableId: uuid("deliverable_id").notNull(),
+    version: integer("version").notNull(),
+    title: text("title").notNull(),
+    summary: text("summary").notNull(),
+    url: text("url").notNull(),
+    submittedBy: uuid("submitted_by").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("group_deliverable_version_idx").on(t.deliverableId, t.version),
+  ]
+);
 
 export const projectMilestoneProgress = pgTable(
   "project_milestone_progress",
