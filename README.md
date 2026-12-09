@@ -86,7 +86,9 @@ Admins can publish announcements to an entire cohort or a class group. Instructo
 
 Learners assigned to a project group can submit a project title, written summary, and hosted project link from their dashboard. They can update the submission until it is approved. Instructors assigned to that project group as a supervisor or assessor can review the learner's work, request a revision with feedback, or approve it. Project work is submitted individually; the platform stores the link and summary, not uploaded files.
 
-The project submission workflow requires the generated Drizzle migration that creates `project_submissions` and its status enum. Apply the migration to the intended database before deploying this feature.
+Project submissions and group discussions require the generated Drizzle migrations for `project_submissions`, its status enum, and `project_group_messages`. Apply all pending migrations to the intended database before deploying these features.
+
+Assigned learners and instructors can also exchange text messages in their project group's discussion. Access is checked against active group membership, and each discussion shows the latest 100 messages. This first increment does not include file sharing, threaded conversations, real-time updates, or email notifications.
 
 ## Learner portfolios
 

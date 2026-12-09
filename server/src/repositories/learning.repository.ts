@@ -10,6 +10,7 @@ import {
   memberships,
   portfolioEntries,
   projectGroups,
+  projectGroupMessages,
   projectMilestones,
   projectMilestoneProgress,
   projectSubmissions,
@@ -307,6 +308,57 @@ export async function learnerCanSubmitProject(userId: string, projectGroupId: st
     )
     .limit(1);
   return Boolean(membership);
+}
+
+export async function instructorCanAccessProjectGroup(
+  userId: string,
+  projectGroupId: string
+) {
+  const now = new Date();
+  const [assignment] = await getDb()
+    .select({ id: memberships.id })
+    .from(memberships)
+    .where(
+      and(
+        eq(memberships.userId, userId),
+        eq(memberships.projectGroupId, projectGroupId),
+        inArray(memberships.role, ["trainer", "assessor", "supervisor"]),
+        lte(memberships.startAt, now),
+        or(isNull(memberships.endAt), gt(memberships.endAt, now))
+      )
+    )
+    .limit(1);
+  return Boolean(assignment);
+}
+
+export async function getProjectGroupMessages(projectGroupId: string) {
+  const messages = await getDb()
+    .select({
+      id: projectGroupMessages.id,
+      projectGroupId: projectGroupMessages.projectGroupId,
+      authorId: projectGroupMessages.authorId,
+      authorName: users.fullName,
+      body: projectGroupMessages.body,
+      createdAt: projectGroupMessages.createdAt,
+    })
+    .from(projectGroupMessages)
+    .innerJoin(users, eq(projectGroupMessages.authorId, users.id))
+    .where(eq(projectGroupMessages.projectGroupId, projectGroupId))
+    .orderBy(desc(projectGroupMessages.createdAt), desc(projectGroupMessages.id))
+    .limit(100);
+  return messages.reverse();
+}
+
+export async function createProjectGroupMessage(input: {
+  projectGroupId: string;
+  authorId: string;
+  body: string;
+}) {
+  const [message] = await getDb()
+    .insert(projectGroupMessages)
+    .values(input)
+    .returning();
+  return message;
 }
 
 export async function createProjectMilestone(input: {

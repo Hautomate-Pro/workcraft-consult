@@ -6,7 +6,9 @@ import {
   createProjectSubmission,
   createMilestone,
   getWorkspace,
+  getProjectGroupDiscussion,
   getPublicLearnerPortfolio,
+  postProjectGroupMessage,
   saveLearnerPortfolioEntry,
   updateMilestoneProgress,
   reviewProjectSubmissionController,
@@ -18,6 +20,8 @@ const router = Router();
 router.get("/portfolio/:learnerId", getPublicLearnerPortfolio);
 router.use(requireAuth);
 router.get("/workspace", getWorkspace);
+router.get("/project-groups/:id/messages", getProjectGroupDiscussion);
+router.post("/project-groups/:id/messages", postProjectGroupMessage);
 router.post("/project-submissions", createProjectSubmission);
 router.patch("/project-submissions/:id/review", reviewProjectSubmissionController);
 router.post("/project-milestones", createMilestone);

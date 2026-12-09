@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Container } from "../components/Container";
 import { PageHero } from "../components/PageHero";
+import { ProjectGroupDiscussion } from "../components/ProjectGroupDiscussion";
 import {
   fetchLearningWorkspace,
   createProjectMilestone,
@@ -143,6 +144,9 @@ export function InstructorProjectsPage() {
                         {projectGroup.brief}
                       </p>
                     )}
+                    <div className="mt-5">
+                      <ProjectGroupDiscussion projectGroupId={projectGroup.id} />
+                    </div>
                     {submissions.length ? (
                       <div className="mt-5 space-y-4">
                         {submissions.map((submission) => (

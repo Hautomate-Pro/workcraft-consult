@@ -50,6 +50,7 @@ The header provides desktop and mobile navigation. Anonymous visitors see the Le
 - Admin views for interest registrations and contact messages
 - CSV export for interest registrations
 - Learner project submissions with hosted links and written summaries
+- Text-based project group discussions restricted to active group members
 - Assigned instructor review, revision requests and approval feedback
 - Learner reflections and opt-in public portfolios for approved projects
 - Database-backed form submission and rate limiting
@@ -99,6 +100,7 @@ The header provides desktop and mobile navigation. Anonymous visitors see the Le
 - Define learner coursework, sessions and resources.
 - Create the first cohort portal experience.
 - Add notification preferences and consent management.
+- Extend project discussions with notifications, threading and safe file/link sharing.
 - Add privacy, terms and cookie policies where required.
 - Add business analytics and conversion tracking with explicit consent.
 - Add legal review for data collection and programme claims.

@@ -148,6 +148,15 @@ export type ProjectSubmission = {
   submittedAt: string;
 };
 
+export type ProjectGroupMessage = {
+  id: string;
+  projectGroupId: string;
+  authorId: string;
+  authorName: string;
+  body: string;
+  createdAt: string;
+};
+
 export type ProjectMilestone = {
   id: string;
   projectGroupId: string;
@@ -490,6 +499,42 @@ export async function fetchLearningWorkspace(): Promise<LearningWorkspace> {
     throw new ApiError(500, "The server returned an unexpected response. Please try again.");
   }
   return result.workspace as LearningWorkspace;
+}
+
+function isProjectGroupMessage(value: unknown): value is ProjectGroupMessage {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.projectGroupId === "string" &&
+    typeof value.authorId === "string" &&
+    typeof value.authorName === "string" &&
+    typeof value.body === "string" &&
+    typeof value.createdAt === "string"
+  );
+}
+
+export async function fetchProjectGroupMessages(
+  projectGroupId: string
+): Promise<ProjectGroupMessage[]> {
+  const result = await request(`/api/learning/project-groups/${projectGroupId}/messages`);
+  if (!Array.isArray(result.messages) || !result.messages.every(isProjectGroupMessage)) {
+    throw new ApiError(500, "The server returned an unexpected response. Please try again.");
+  }
+  return result.messages;
+}
+
+export async function sendProjectGroupMessage(
+  projectGroupId: string,
+  body: string
+): Promise<ProjectGroupMessage> {
+  const result = await request(`/api/learning/project-groups/${projectGroupId}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ body }),
+  });
+  if (!isProjectGroupMessage(result.message)) {
+    throw new ApiError(500, "The server returned an unexpected response. Please try again.");
+  }
+  return result.message;
 }
 
 export async function fetchLearningSetup(): Promise<LearningSetup> {

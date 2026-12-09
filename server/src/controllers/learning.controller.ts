@@ -7,13 +7,16 @@ import {
   createLearningResourceVersion,
   createProjectMilestone,
   createLearningAnnouncement,
+  createProjectGroupMessage as saveProjectGroupMessage,
   getLearningAnnouncementRecipients,
   getLearningWorkspace,
+  getProjectGroupMessages as fetchProjectGroupMessages,
   getProjectSubmission,
   getProjectSubmissionForLearner,
   getPublicPortfolio as fetchPublicPortfolio,
   getResourceVersion,
   instructorCanReviewProjectGroup,
+  instructorCanAccessProjectGroup,
   instructorCanManageClassGroup,
   learnerCanSubmitProject,
   getProjectMilestone,
@@ -56,6 +59,10 @@ const projectSubmissionBody = z.object({
   title: z.string().trim().min(2).max(200),
   summary: z.string().trim().min(1).max(5000),
   url: z.string().url().max(2048).refine((value) => /^https?:\/\//i.test(value)),
+});
+
+const projectGroupMessageBody = z.object({
+  body: z.string().trim().min(1).max(2000),
 });
 
 const projectReviewBody = z
@@ -340,6 +347,75 @@ export async function createProjectSubmission(
       learnerId,
     });
     res.status(201).json({ submission });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function canAccessProjectGroup(userId: string, role: string, projectGroupId: string) {
+  if (role === "learner") {
+    return learnerCanSubmitProject(userId, projectGroupId);
+  }
+  if (role === "instructor") {
+    return instructorCanAccessProjectGroup(userId, projectGroupId);
+  }
+  return false;
+}
+
+export async function getProjectGroupDiscussion(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  const projectGroupId = z.string().uuid().safeParse(req.params.id);
+  if (!projectGroupId.success) {
+    res.status(400).json({ error: "Please provide a valid project group." });
+    return;
+  }
+  try {
+    if (
+      !(await canAccessProjectGroup(
+        res.locals.user.id,
+        res.locals.user.role,
+        projectGroupId.data
+      ))
+    ) {
+      res.status(403).json({ error: "You are not assigned to this project group." });
+      return;
+    }
+    res.json({ messages: await fetchProjectGroupMessages(projectGroupId.data) });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function postProjectGroupMessage(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  const projectGroupId = z.string().uuid().safeParse(req.params.id);
+  const parsed = projectGroupMessageBody.safeParse(req.body);
+  if (!projectGroupId.success || !parsed.success) {
+    res.status(400).json({ error: "Write a message of up to 2,000 characters." });
+    return;
+  }
+  try {
+    const actor = res.locals.user;
+    if (
+      !(await canAccessProjectGroup(actor.id, actor.role, projectGroupId.data))
+    ) {
+      res.status(403).json({ error: "You are not assigned to this project group." });
+      return;
+    }
+    const message = await saveProjectGroupMessage({
+      projectGroupId: projectGroupId.data,
+      authorId: actor.id,
+      body: parsed.data.body,
+    });
+    res.status(201).json({
+      message: { ...message, authorName: actor.fullName },
+    });
   } catch (error) {
     next(error);
   }
