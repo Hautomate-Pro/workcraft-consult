@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "../components/Button";
 import { Container } from "../components/Container";
 import { PageHero } from "../components/PageHero";
+import { ProjectGroupDiscussion } from "../components/ProjectGroupDiscussion";
 import {
   fetchLearningWorkspace,
   savePortfolioEntry,
@@ -171,6 +172,7 @@ export function DashboardPage() {
                                 submission={submission}
                                 onSaved={reloadWorkspace}
                               />
+                              <ProjectGroupDiscussion projectGroupId={projectGroup.id} />
                               {submission?.status === "approved" && (
                                 <PortfolioEntryCard
                                   learnerId={user.id}

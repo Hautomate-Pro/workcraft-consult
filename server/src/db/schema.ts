@@ -142,6 +142,14 @@ export const projectSubmissions = pgTable(
   ]
 );
 
+export const projectGroupMessages = pgTable("project_group_messages", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  projectGroupId: uuid("project_group_id").notNull(),
+  authorId: uuid("author_id").notNull(),
+  body: text("body").notNull(),
+  createdAt: createdAt(),
+});
+
 export const portfolioEntries = pgTable(
   "portfolio_entries",
   {
