@@ -78,6 +78,14 @@ npm run dev
 
 The Vite development server proxies `/api` requests to the Express server.
 
+## Course resources and learning progress
+
+Instructors organize hosted course resources with a module or week label, choose whether each resource is required, and publish it immediately or schedule its release. Learners see released resources grouped by module, can mark each current resource version complete, and can undo that status. Instructors can expand each published resource to see completion by assigned learner. Completion is recorded per resource version, so publishing an updated version requires learners to mark that version complete separately.
+
+## Class sessions and attendance
+
+Instructors can schedule sessions for their assigned class groups with a title, start/end time, and a meeting link or location. Session times are stored as absolute dates and displayed in each user's local timezone. Learners see upcoming sessions and any recorded attendance on their dashboard. After the session ends, assigned instructors can mark each active learner present, absent, or excused; an unmarked learner remains "Not marked." Changes are recorded in the audit history. Automated session reminder emails are not included yet.
+
 ## Learning announcements
 
 Admins can publish announcements to an entire cohort or a class group. Instructors can publish to class groups they are assigned to. Published announcements appear in learners' dashboards immediately and trigger individual email notifications for active learners assigned to that audience. Mentioned learners receive a personal alert instead of the standard audience email, and see a "Mentioned you" badge in their dashboard. Mention selections are limited to active learners in the chosen audience. Recipient addresses are sent as separate messages.
@@ -85,6 +93,24 @@ Admins can publish announcements to an entire cohort or a class group. Instructo
 ## Cohort setup
 
 Admins create a course and draft cohort, add class and project groups, assign active learners and instructors to the appropriate groups, then activate the cohort when it is ready to run. Cohorts move through draft, active, completed and archived states in order; each status change requires a reason and is recorded in the audit history.
+
+## Learner tuition payments
+
+Learner registration is invitation-only. Configure a cohort’s tuition and gateway before inviting learners: Paystack uses NGN for Nigerian cohorts, while Stripe uses GBP for UK cohorts. Invitations snapshot the cohort price and gateway when issued; changing a cohort’s price does not change invitations already sent.
+
+Set these server environment variables before enabling checkout:
+
+```text
+PAYSTACK_SECRET_KEY=
+STRIPE_SECRET_KEY=
+STRIPE_WEBHOOK_SECRET=
+```
+
+Use the gateway’s **test-mode** credentials for development. Configure Paystack’s webhook URL as `https://<api-domain>/api/payments/paystack/webhook` and Stripe’s as `https://<api-domain>/api/payments/stripe/webhook`; Stripe must send Checkout Session completion and asynchronous payment events. For local testing, forward webhook events to the corresponding local API endpoint using the gateway’s CLI or webhook tools. Keep all secret keys in server environment settings, never in the client or source control. `CLIENT_ORIGIN` must point to the deployed website so hosted checkout can return to registration.
+
+The learner account is created only after the server verifies the transaction with the provider. Newly paid accounts remain pending administrator approval. The admin Invitations panel shows invitation and payment status.
+
+Payment schema changes require a new migration. Generate and review it before applying it to the intended database; do not use `db:push` for production. Confirm `DATABASE_URL` points to the correct Neon branch before applying migrations.
 
 ## Project submissions and instructor review
 

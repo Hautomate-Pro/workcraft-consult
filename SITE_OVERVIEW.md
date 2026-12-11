@@ -49,6 +49,8 @@ The header provides desktop and mobile navigation. Anonymous visitors see the Le
 - Admin and learner role separation
 - Admin views for interest registrations and contact messages
 - CSV export for interest registrations
+- Instructor-published class resources grouped by module/week, with release scheduling and per-version learner completion tracking
+- Instructor-scheduled class sessions, learner-facing upcoming schedule, and audited attendance recording
 - Learner project submissions with hosted links and written summaries
 - Group milestone deliverables with preserved versions and instructor review
 - Text-based project group discussions and email mentions restricted to active group members
@@ -99,8 +101,7 @@ The header provides desktop and mobile navigation. Anonymous visitors see the Le
 - Replace the bootcamp "coming soon" state when applications open.
 - Publish real dates, fees, application instructions and cohort capacity.
 - Implement application and enrolment workflows.
-- Define learner coursework, sessions and resources.
-- Create the first cohort portal experience.
+- Add formal assessments and automated session reminders.
 - Add notification preferences and consent management.
 - Extend project discussions with notifications, threading and safe file/link sharing.
 - Add privacy, terms and cookie policies where required.
@@ -112,8 +113,8 @@ The header provides desktop and mobile navigation. Anonymous visitors see the Le
 - Programme, cohort and enrolment management
 - Payments or invoices
 - Scheduled email campaigns
-- Course modules and downloadable resources
-- Attendance and progress tracking
+- A structured course-module editor and downloadable resource hosting
+- Cohort-wide progress reports and export
 - Certificates and portfolio records
 - More detailed admin search, filtering and export
 - Automated backups and operational monitoring
@@ -133,7 +134,7 @@ Public visitors can submit general enquiries. Submissions are stored in the data
 
 ### Learner accounts
 
-Learner accounts are authenticated server-side. The dashboard shows cohort resources and announcements, project group briefs and discussions, milestone progress, and group deliverables with version history. Assigned instructors can request changes or accept group deliverables. Individual project records remain available for portfolio entries, which are private unless the learner opts in to public sharing.
+Learner accounts are authenticated server-side. The dashboard shows cohort resources and announcements, upcoming class sessions and recorded attendance, project group briefs and discussions, milestone progress, and group deliverables with version history. Assigned instructors can request changes or accept group deliverables. Individual project records remain available for portfolio entries, which are private unless the learner opts in to public sharing.
 
 ### Admin accounts
 

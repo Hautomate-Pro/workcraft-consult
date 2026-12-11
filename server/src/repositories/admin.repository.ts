@@ -119,6 +119,9 @@ export function listCohorts() {
       startDate: cohorts.startDate,
       endDate: cohorts.endDate,
       timezone: cohorts.timezone,
+      paymentProvider: cohorts.paymentProvider,
+      currency: cohorts.currency,
+      tuitionAmountMinor: cohorts.tuitionAmountMinor,
       status: cohorts.status,
     })
     .from(cohorts)
@@ -188,6 +191,9 @@ export async function createCohort(
     startDate: Date;
     endDate: Date;
     timezone: string;
+    paymentProvider: "paystack" | "stripe";
+    currency: "NGN" | "GBP";
+    tuitionAmountMinor: number;
   }
 ) {
   const [cohort] = await getDb().insert(cohorts).values(input).returning();
@@ -198,6 +204,41 @@ export async function createCohort(
     entityId: cohort.id,
   });
   return cohort;
+}
+
+export async function updateCohortPricing(
+  actorId: string,
+  cohortId: string,
+  input: {
+    paymentProvider: "paystack" | "stripe";
+    currency: "NGN" | "GBP";
+    tuitionAmountMinor: number;
+    reason: string;
+  }
+) {
+  const [cohort] = await getDb()
+    .update(cohorts)
+    .set({
+      paymentProvider: input.paymentProvider,
+      currency: input.currency,
+      tuitionAmountMinor: input.tuitionAmountMinor,
+    })
+    .where(eq(cohorts.id, cohortId))
+    .returning({ id: cohorts.id });
+  if (!cohort) return false;
+  await getDb().insert(auditEvents).values({
+    actorId,
+    action: "cohort.payment_pricing_updated",
+    entityType: "cohort",
+    entityId: cohort.id,
+    reason: input.reason,
+    metadata: {
+      paymentProvider: input.paymentProvider,
+      currency: input.currency,
+      tuitionAmountMinor: input.tuitionAmountMinor,
+    },
+  });
+  return true;
 }
 
 export async function setCohortStatus(

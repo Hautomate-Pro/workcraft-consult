@@ -23,6 +23,13 @@ export const registrationLimiter = rateLimit({
   message: { error: "Too many registration attempts. Please try again in a few minutes." },
 });
 
+export const paymentVerificationLimiter = rateLimit({
+  ...base,
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  message: { error: "Too many payment checks. Please try again in a few minutes." },
+});
+
 export const invitationLookupLimiter = rateLimit({
   ...base,
   windowMs: 15 * 60 * 1000,

@@ -10,6 +10,7 @@ import { FAQPage } from "./pages/FAQPage";
 import { HomePage } from "./pages/HomePage";
 import { InstructorResourcesPage } from "./pages/InstructorResourcesPage";
 import { InstructorProjectsPage } from "./pages/InstructorProjectsPage";
+import { InstructorSessionsPage } from "./pages/InstructorSessionsPage";
 import { LearnerPortalPage } from "./pages/LearnerPortalPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
@@ -68,6 +69,14 @@ export default function App() {
           element={
             <RequireAuth role="instructor">
               <InstructorProjectsPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/instructor/sessions"
+          element={
+            <RequireAuth role="instructor">
+              <InstructorSessionsPage />
             </RequireAuth>
           }
         />

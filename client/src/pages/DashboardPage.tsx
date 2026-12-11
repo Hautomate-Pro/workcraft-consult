@@ -8,6 +8,7 @@ import {
   fetchLearningWorkspace,
   savePortfolioEntry,
   submitProjectWork,
+  updateLearningResourceProgress,
   updateMilestoneProgress,
   type LearningWorkspace,
   type ProjectGroup,
@@ -24,6 +25,7 @@ export function DashboardPage() {
   const [workspace, setWorkspace] = useState<LearningWorkspace | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [progressSavingId, setProgressSavingId] = useState("");
 
   async function reloadWorkspace() {
     setWorkspace(await fetchLearningWorkspace());
@@ -50,6 +52,63 @@ export function DashboardPage() {
 
   const firstName = user.fullName.trim().split(/\s+/)[0] || user.fullName;
   const isInstructor = user.role === "instructor";
+  const resourcesByModule = new Map<
+    string,
+    {
+      name: string;
+      courseTitle: string | undefined;
+      cohortName: string | undefined;
+      classGroupName: string | undefined;
+      resources: NonNullable<typeof workspace>["resources"];
+    }
+  >();
+  for (const resource of workspace?.resources ?? []) {
+    const course = workspace?.courses.find(
+      (item) =>
+        item.cohortId === resource.cohortId &&
+        (!resource.classGroupId || item.classGroupId === resource.classGroupId)
+    );
+    const moduleKey = `${resource.cohortId}:${resource.classGroupId ?? "cohort"}:${resource.module}`;
+    const moduleGroup = resourcesByModule.get(moduleKey) ?? {
+      name: resource.module,
+      courseTitle: course?.courseTitle,
+      cohortName: course?.cohortName,
+      classGroupName: resource.classGroupId ? course?.classGroupName ?? undefined : undefined,
+      resources: [],
+    };
+    moduleGroup.resources.push(resource);
+    resourcesByModule.set(moduleKey, moduleGroup);
+  }
+  const completedResourceIds = new Set(
+    workspace?.resourceProgress
+      .filter((progress) => progress.learnerId === user.id && progress.completedAt)
+      .map((progress) => progress.resourceId) ?? []
+  );
+  const upcomingSessions =
+    workspace?.classSessions.filter(
+      (session) => new Date(session.endsAt).getTime() >= Date.now()
+    ).slice(0, 5) ?? [];
+  const recentSessions = isInstructor
+    ? []
+    : [...(workspace?.classSessions ?? [])]
+        .filter((session) => new Date(session.endsAt).getTime() < Date.now())
+        .sort((a, b) => new Date(b.endsAt).getTime() - new Date(a.endsAt).getTime())
+        .slice(0, 5);
+
+  async function toggleResourceCompletion(resourceId: string) {
+    setProgressSavingId(resourceId);
+    setError("");
+    try {
+      await updateLearningResourceProgress(resourceId, {
+        completed: !completedResourceIds.has(resourceId),
+      });
+      await reloadWorkspace();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not update lesson progress.");
+    } finally {
+      setProgressSavingId("");
+    }
+  }
 
   return (
     <>
@@ -111,37 +170,86 @@ export function DashboardPage() {
                     <h2 className="font-display text-lg font-bold text-fg">Course resources</h2>
                     <span className="text-xs text-muted">{workspace?.resources.length ?? 0} available</span>
                   </div>
-                  {workspace?.resources.length ? (
-                    <ul className="mt-4 divide-y divide-line">
-                      {workspace.resources.map((resource) => (
-                        <li key={resource.resourceKey} className="py-4 first:pt-0 last:pb-0">
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div>
-                              <p className="text-xs font-semibold uppercase tracking-wider text-accent">
-                                {resource.module}{resource.required ? " · Required" : ""}
-                              </p>
-                              <h3 className="mt-1 font-semibold text-fg">{resource.title}</h3>
-                              {resource.description && (
-                                <p className="mt-1 text-sm leading-6 text-muted">{resource.description}</p>
-                              )}
-                              {resource.changeNote && (
-                                <p className="mt-2 text-xs text-muted">
-                                  Updated in version {resource.version}: {resource.changeNote}
-                                </p>
-                              )}
+                  {resourcesByModule.size > 0 ? (
+                    <div className="mt-4 space-y-5">
+                      {[...resourcesByModule.entries()].map(([moduleKey, moduleGroup]) => {
+                        const { resources } = moduleGroup;
+                        const completedCount = resources.filter((resource) =>
+                          completedResourceIds.has(resource.id)
+                        ).length;
+                        return (
+                          <section key={moduleKey} className="rounded-xl border border-line bg-surface-2 p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                {moduleGroup.courseTitle && (
+                                  <p className="text-xs text-muted">
+                                    {moduleGroup.courseTitle} · {moduleGroup.cohortName}
+                                    {moduleGroup.classGroupName ? ` · ${moduleGroup.classGroupName}` : ""}
+                                  </p>
+                                )}
+                                <h3 className="mt-1 font-semibold text-fg">{moduleGroup.name}</h3>
+                              </div>
+                              <span className="text-xs text-muted">
+                                {completedCount} of {resources.length} resources completed
+                              </span>
                             </div>
-                            <a
-                              href={resource.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex min-h-9 items-center rounded-lg border border-line px-3 py-2 text-sm font-bold text-fg transition hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                            >
-                              Open resource
-                            </a>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
+                            <ul className="mt-2 divide-y divide-line">
+                              {resources.map((resource) => {
+                                const completed = completedResourceIds.has(resource.id);
+                                return (
+                                  <li key={resource.resourceKey} className="py-4 first:pt-3 last:pb-1">
+                                    <div className="flex flex-wrap items-start justify-between gap-3">
+                                      <div>
+                                        <p className="text-xs font-semibold uppercase tracking-wider text-accent">
+                                          {resource.kind}{resource.required ? " · Required" : ""}
+                                        </p>
+                                        <h4 className="mt-1 font-semibold text-fg">{resource.title}</h4>
+                                        {resource.description && (
+                                          <p className="mt-1 text-sm leading-6 text-muted">{resource.description}</p>
+                                        )}
+                                        {resource.changeNote && (
+                                          <p className="mt-2 text-xs text-muted">
+                                            Updated in version {resource.version}: {resource.changeNote}
+                                          </p>
+                                        )}
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <a
+                                          href={resource.url}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="inline-flex min-h-9 items-center rounded-lg border border-line px-3 py-2 text-sm font-bold text-fg transition hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                        >
+                                          Open resource
+                                        </a>
+                                        {user.role === "learner" && (
+                                          <button
+                                            type="button"
+                                            disabled={progressSavingId === resource.id}
+                                            onClick={() => void toggleResourceCompletion(resource.id)}
+                                            className={`min-h-9 rounded-lg px-3 py-2 text-sm font-bold disabled:opacity-60 ${
+                                              completed
+                                                ? "border border-line text-fg"
+                                                : "bg-brand text-brand-fg"
+                                            }`}
+                                          >
+                                            {progressSavingId === resource.id
+                                              ? "Saving…"
+                                              : completed
+                                                ? "Completed · Undo"
+                                                : "Mark complete"}
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </section>
+                        );
+                      })}
+                    </div>
                   ) : (
                     <p className="mt-3 text-sm leading-6 text-muted">
                       Published materials will appear here when your instructor releases them.
@@ -232,6 +340,79 @@ export function DashboardPage() {
 
               <aside className="space-y-6">
                 <section className="rounded-2xl border border-line bg-surface p-6">
+                  <div className="flex items-center justify-between gap-3">
+                    <h2 className="font-display text-lg font-bold text-fg">Upcoming class sessions</h2>
+                    {isInstructor && (
+                      <Button to="/instructor/sessions" className="min-h-9 px-3 py-2 text-xs">
+                        Manage
+                      </Button>
+                    )}
+                  </div>
+                  {upcomingSessions.length ? (
+                    <ul className="mt-4 space-y-4">
+                      {upcomingSessions.map((session) => (
+                        <li key={session.id} className="border-l-2 border-brand pl-3">
+                          <h3 className="font-semibold text-fg">{session.title}</h3>
+                          <p className="mt-1 text-xs text-muted">
+                            {session.courseTitle} · {session.cohortName} · {session.classGroupName}
+                          </p>
+                          <p className="mt-1 text-sm text-muted">
+                            {new Date(session.startsAt).toLocaleString()} –{" "}
+                            {new Date(session.endsAt).toLocaleTimeString([], {
+                              hour: "numeric",
+                              minute: "2-digit",
+                            })}
+                          </p>
+                          {session.location && (
+                            <p className="mt-1 text-xs text-muted">Location: {session.location}</p>
+                          )}
+                          {session.meetingUrl && (
+                            <a
+                              href={session.meetingUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="mt-1 inline-flex text-sm font-semibold text-accent underline-offset-4 hover:underline"
+                            >
+                              Join session
+                            </a>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-3 text-sm leading-6 text-muted">
+                      No upcoming class sessions have been scheduled for your groups.
+                    </p>
+                  )}
+                  {recentSessions.length > 0 && (
+                    <div className="mt-5 border-t border-line pt-4">
+                      <h3 className="text-sm font-bold text-fg">Recent attendance</h3>
+                      <ul className="mt-3 space-y-3">
+                        {recentSessions.map((session) => {
+                          const record = workspace?.sessionAttendance.find(
+                            (attendance) =>
+                              attendance.sessionId === session.id &&
+                              attendance.learnerId === user.id
+                          );
+                          return (
+                            <li key={session.id} className="flex items-start justify-between gap-3 text-sm">
+                              <div>
+                                <p className="font-semibold text-fg">{session.title}</p>
+                                <p className="mt-1 text-xs text-muted">
+                                  {session.classGroupName} · {new Date(session.startsAt).toLocaleDateString()}
+                                </p>
+                              </div>
+                              <span className="shrink-0 capitalize text-muted">
+                                {record?.status ?? "Not recorded"}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  )}
+                </section>
+                <section className="rounded-2xl border border-line bg-surface p-6">
                   <h2 className="font-display text-lg font-bold text-fg">Announcements</h2>
                   {workspace?.announcements.length ? (
                     <ul className="mt-4 space-y-4">
@@ -283,6 +464,7 @@ export function DashboardPage() {
             {isInstructor && (
               <div className="mt-6 flex flex-wrap gap-3">
                 <Button to="/instructor/resources">Manage course resources</Button>
+                <Button to="/instructor/sessions">Manage class sessions</Button>
                 <Button to="/instructor/projects">Review project submissions</Button>
               </div>
             )}

@@ -2,6 +2,8 @@ import { Router } from "express";
 import {
   createResource,
   createResourceVersion,
+  postClassSession,
+  patchClassSessionAttendance,
   createAnnouncement,
   createProjectSubmission,
   createGroupDeliverable,
@@ -12,6 +14,7 @@ import {
   postProjectGroupMessage,
   saveLearnerPortfolioEntry,
   updateMilestoneProgress,
+  updateLearningResourceProgress,
   reviewProjectSubmissionController,
   reviewGroupDeliverableController,
 } from "../controllers/learning.controller";
@@ -30,6 +33,12 @@ router.post("/group-deliverables", createGroupDeliverable);
 router.patch("/group-deliverables/:id/review", reviewGroupDeliverableController);
 router.post("/project-milestones", createMilestone);
 router.patch("/project-milestones/:id/progress", updateMilestoneProgress);
+router.patch("/resources/:id/progress", updateLearningResourceProgress);
+router.post("/class-sessions", postClassSession);
+router.patch(
+  "/class-sessions/:id/attendance/:learnerId",
+  patchClassSessionAttendance
+);
 router.put("/portfolio/:submissionId", saveLearnerPortfolioEntry);
 router.post("/resources", (req, res, next) => {
   if (res.locals.user?.role !== "admin" && res.locals.user?.role !== "instructor") {

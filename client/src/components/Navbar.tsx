@@ -10,6 +10,7 @@ import { ThemeToggle } from "./ThemeToggle";
 const instructorWorkspaceLinks = [
   { to: "/dashboard", label: "Dashboard" },
   { to: "/instructor/resources", label: "Course resources" },
+  { to: "/instructor/sessions", label: "Class sessions" },
   { to: "/instructor/projects", label: "Project work" },
 ];
 
