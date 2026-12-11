@@ -1,6 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Copy } from "lucide-react";
-import { createAccountInvitation, fetchAccountInvitations, revokeAccountInvitation, type AccountInvitationRow } from "../lib/api";
+import {
+  createAccountInvitation,
+  fetchAccountInvitations,
+  fetchLearningSetup,
+  fetchRegistrationPayments,
+  revokeAccountInvitation,
+  type AccountInvitationRow,
+  type LearningSetup,
+  type RegistrationPaymentRow,
+} from "../lib/api";
 
 function formatDate(iso: string): string {
   const date = new Date(iso);
@@ -16,16 +25,30 @@ function formatDate(iso: string): string {
 
 export function AdminInvitationsPanel() {
   const [invitations, setInvitations] = useState<AccountInvitationRow[]>([]);
+  const [payments, setPayments] = useState<RegistrationPaymentRow[]>([]);
+  const [learningSetup, setLearningSetup] = useState<LearningSetup | null>(null);
   const [email, setEmail] = useState("");
+  const [cohortId, setCohortId] = useState("");
   const [createdLink, setCreatedLink] = useState("");
   const [notice, setNotice] = useState("");
   const [noticeTone, setNoticeTone] = useState<"success" | "warning" | "error">("success");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const configuredCohorts = learningSetup?.cohorts.filter(
+    (cohort) =>
+      cohort.paymentProvider &&
+      cohort.currency &&
+      cohort.tuitionAmountMinor !== null &&
+      cohort.tuitionAmountMinor > 0
+  ) ?? [];
 
   async function refreshInvitations() {
     setInvitations(await fetchAccountInvitations());
+  }
+
+  async function refreshPayments() {
+    setPayments(await fetchRegistrationPayments());
   }
 
   useEffect(() => {
@@ -40,6 +63,20 @@ export function AdminInvitationsPanel() {
       .finally(() => {
         if (active) setLoading(false);
       });
+    fetchLearningSetup()
+      .then((setup) => {
+        if (active) setLearningSetup(setup);
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause.message : "Could not load cohorts.");
+      });
+    fetchRegistrationPayments()
+      .then((items) => {
+        if (active) setPayments(items);
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause.message : "Could not load payment records.");
+      });
     return () => {
       active = false;
     };
@@ -52,9 +89,10 @@ export function AdminInvitationsPanel() {
     setNotice("");
     setCreatedLink("");
     try {
-      const result = await createAccountInvitation(email.trim());
+      const result = await createAccountInvitation(email.trim(), cohortId);
       setCreatedLink(`${window.location.origin}/register?invite=${encodeURIComponent(result.token)}`);
       setEmail("");
+      setCohortId("");
       setNotice(
         `${result.invitation.email}: ${result.deliveryMessage} The invitation expires ${formatDate(result.invitation.expiresAt)}.`
       );
@@ -115,6 +153,32 @@ export function AdminInvitationsPanel() {
         </p>
         <form onSubmit={submitInvitation} className="mt-4 flex flex-wrap items-end gap-3">
           <label className="grid min-w-64 flex-1 gap-1 text-sm font-semibold text-fg">
+            Priced cohort
+            <select
+              required
+              value={cohortId}
+              onChange={(event) => setCohortId(event.target.value)}
+              className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+            >
+              <option value="">Select a cohort</option>
+              {configuredCohorts.map((cohort) => {
+                if (cohort.currency === null || cohort.tuitionAmountMinor === null) return null;
+                return (
+                  <option key={cohort.id} value={cohort.id}>
+                    {cohort.courseTitle} · {cohort.name} ·{" "}
+                    {new Intl.NumberFormat(cohort.currency === "NGN" ? "en-NG" : "en-GB", {
+                      style: "currency",
+                      currency: cohort.currency,
+                    }).format(cohort.tuitionAmountMinor / 100)}
+                  </option>
+                );
+              })}
+            </select>
+            {configuredCohorts.length === 0 && (
+              <span className="font-normal text-muted">Configure cohort tuition and gateway first.</span>
+            )}
+          </label>
+          <label className="grid min-w-64 flex-1 gap-1 text-sm font-semibold text-fg">
             Invitee email
             <input
               type="email"
@@ -129,7 +193,7 @@ export function AdminInvitationsPanel() {
               className="rounded-lg border border-line bg-surface-2 px-3 py-2"
             />
           </label>
-          <button disabled={saving} className="min-h-10 rounded-lg bg-brand px-4 py-2 text-sm font-bold text-brand-fg disabled:opacity-60">
+          <button disabled={saving || !cohortId} className="min-h-10 rounded-lg bg-brand px-4 py-2 text-sm font-bold text-brand-fg disabled:opacity-60">
             Create invitation
           </button>
         </form>
@@ -166,10 +230,11 @@ export function AdminInvitationsPanel() {
         ) : invitations.length === 0 ? (
           <p className="p-8 text-center text-sm text-muted">No invitations yet.</p>
         ) : (
-          <table className="w-full min-w-[700px] text-left text-sm">
+          <table className="w-full min-w-[900px] text-left text-sm">
             <thead className="border-b border-line text-xs uppercase tracking-wider text-muted">
               <tr>
                 <th scope="col" className="px-4 py-3 font-semibold">Invitee</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Cohort / tuition</th>
                 <th scope="col" className="px-4 py-3 font-semibold">Created</th>
                 <th scope="col" className="px-4 py-3 font-semibold">Expires</th>
                 <th scope="col" className="px-4 py-3 font-semibold">Status</th>
@@ -185,11 +250,27 @@ export function AdminInvitationsPanel() {
                     ? "Revoked"
                     : expired
                       ? "Expired"
-                      : "Pending";
-                const canRevoke = !invitation.acceptedAt && !invitation.revokedAt && !expired;
+                      : invitation.pendingPayment
+                        ? "Payment started"
+                        : "Pending";
+                const canRevoke =
+                  !invitation.acceptedAt &&
+                  !invitation.revokedAt &&
+                  !expired &&
+                  !invitation.pendingPayment;
+                const tuition =
+                  invitation.amountMinor !== null && invitation.currency
+                    ? new Intl.NumberFormat(invitation.currency === "NGN" ? "en-NG" : "en-GB", {
+                        style: "currency",
+                        currency: invitation.currency,
+                      }).format(invitation.amountMinor / 100)
+                    : "—";
                 return (
                   <tr key={invitation.id}>
                     <td className="px-4 py-3 text-fg">{invitation.email}</td>
+                    <td className="px-4 py-3 text-muted">
+                      {invitation.cohortName ?? "—"} · {tuition}
+                    </td>
                     <td className="whitespace-nowrap px-4 py-3 text-muted">{formatDate(invitation.createdAt)}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-muted">{formatDate(invitation.expiresAt)}</td>
                     <td className="px-4 py-3 text-muted">{state}</td>
@@ -203,11 +284,62 @@ export function AdminInvitationsPanel() {
                         >
                           Revoke
                         </button>
-                      ) : "—"}
+                      ) : invitation.pendingPayment ? "Payment in progress" : "—"}
                     </td>
                   </tr>
                 );
               })}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <section className="overflow-x-auto rounded-xl border border-line bg-surface">
+        <div className="flex items-center justify-between gap-3 border-b border-line p-4">
+          <div>
+            <h2 className="font-display font-bold text-fg">Registration payments</h2>
+            <p className="mt-1 text-xs text-muted">Paid registrations create learner accounts pending your approval.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refreshPayments().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Could not refresh payments."))}
+            className="rounded-lg border border-line px-3 py-2 text-sm font-semibold text-fg"
+          >
+            Refresh
+          </button>
+        </div>
+        {payments.length === 0 ? (
+          <p className="p-6 text-center text-sm text-muted">No registration payments yet.</p>
+        ) : (
+          <table className="w-full min-w-[850px] text-left text-sm">
+            <thead className="border-b border-line text-xs uppercase tracking-wider text-muted">
+              <tr>
+                <th scope="col" className="px-4 py-3 font-semibold">Learner</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Cohort</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Amount</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Gateway</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Status</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Started</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {payments.map((payment) => (
+                <tr key={payment.id}>
+                  <td className="px-4 py-3 text-fg">
+                    {payment.fullName}<span className="block text-xs text-muted">{payment.email}</span>
+                  </td>
+                  <td className="px-4 py-3 text-muted">{payment.courseTitle ?? "—"} · {payment.cohortName ?? "—"}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-fg">
+                    {new Intl.NumberFormat(payment.currency === "NGN" ? "en-NG" : "en-GB", {
+                      style: "currency",
+                      currency: payment.currency,
+                    }).format(payment.amountMinor / 100)}
+                  </td>
+                  <td className="px-4 py-3 text-muted">{payment.provider === "paystack" ? "Paystack" : "Stripe"}</td>
+                  <td className="px-4 py-3 text-muted">{payment.status}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-muted">{formatDate(payment.createdAt)}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         )}

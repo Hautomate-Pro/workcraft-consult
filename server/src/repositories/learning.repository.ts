@@ -1,13 +1,29 @@
-import { and, asc, desc, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import {
   auditEvents,
   classGroups,
+  classSessionAttendance,
+  classSessions,
   cohorts,
   courses,
   getDb,
   groupDeliverables,
   groupDeliverableVersions,
   learningAnnouncements,
+  learningResourceProgress,
   learningResources,
   memberships,
   portfolioEntries,
@@ -34,6 +50,9 @@ export async function getLearningWorkspace(
     return {
       courses: [],
       resources: [],
+      resourceProgress: [],
+      classSessions: [],
+      sessionAttendance: [],
       announcements: [],
       groupLearners: [],
       projectGroups: [],
@@ -84,6 +103,9 @@ export async function getLearningWorkspace(
     return {
       courses: [],
       resources: [],
+      resourceProgress: [],
+      classSessions: [],
+      sessionAttendance: [],
       announcements: [],
       groupLearners: [],
       projectGroups: [],
@@ -110,6 +132,21 @@ export async function getLearningWorkspace(
         .filter((id): id is string => id !== null)
     ),
   ];
+  const sessionClassGroupIds =
+    role === "instructor"
+      ? [
+          ...new Set(
+            activeMemberships
+              .filter(
+                (membership) =>
+                  membership.membershipRole === "trainer" ||
+                  membership.membershipRole === "assessor"
+              )
+              .map((membership) => membership.classGroupId)
+              .filter((id): id is string => id !== null)
+          ),
+        ]
+      : classGroupIds;
   const resourceConditions = [inArray(learningResources.cohortId, cohortIds)];
   if (role === "learner") {
     resourceConditions.push(
@@ -167,6 +204,94 @@ export async function getLearningWorkspace(
             )
           )
           .orderBy(asc(users.fullName), asc(users.email))
+      : [];
+  const resourceIds = [...latestResources.values()].map((resource) => resource.id);
+  const progressLearnerIds =
+    role === "learner"
+      ? [userId]
+      : role === "instructor"
+        ? [...new Set(groupLearners.map((learner) => learner.userId))]
+        : [];
+  const resourceProgressRows =
+    resourceIds.length > 0 && progressLearnerIds.length > 0
+      ? await getDb()
+          .select({
+            resourceId: learningResourceProgress.resourceId,
+            learnerId: learningResourceProgress.learnerId,
+            learnerName: users.fullName,
+            completedAt: learningResourceProgress.completedAt,
+          })
+          .from(learningResourceProgress)
+          .innerJoin(users, eq(learningResourceProgress.learnerId, users.id))
+          .where(
+            and(
+              inArray(learningResourceProgress.resourceId, resourceIds),
+              inArray(learningResourceProgress.learnerId, progressLearnerIds),
+              isNotNull(learningResourceProgress.completedAt)
+            )
+          )
+      : [];
+  const classSessionRows =
+    sessionClassGroupIds.length > 0
+      ? await getDb()
+          .select({
+            id: classSessions.id,
+            cohortId: classSessions.cohortId,
+            classGroupId: classSessions.classGroupId,
+            cohortName: cohorts.name,
+            courseTitle: courses.title,
+            classGroupName: classGroups.name,
+            title: classSessions.title,
+            description: classSessions.description,
+            startsAt: classSessions.startsAt,
+            endsAt: classSessions.endsAt,
+            meetingUrl: classSessions.meetingUrl,
+            location: classSessions.location,
+          })
+          .from(classSessions)
+          .innerJoin(cohorts, eq(classSessions.cohortId, cohorts.id))
+          .innerJoin(courses, eq(cohorts.courseId, courses.id))
+          .innerJoin(classGroups, eq(classSessions.classGroupId, classGroups.id))
+          .where(inArray(classSessions.classGroupId, sessionClassGroupIds))
+          .orderBy(desc(classSessions.startsAt))
+          .limit(500)
+      : [];
+  classSessionRows.sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  const sessionIds = classSessionRows.map((session) => session.id);
+  const sessionLearnerIds =
+    role === "learner"
+      ? [userId]
+      : role === "instructor"
+        ? [
+            ...new Set(
+              groupLearners
+                .filter(
+                  (learner) =>
+                    learner.classGroupId !== null &&
+                    sessionClassGroupIds.includes(learner.classGroupId)
+                )
+                .map((learner) => learner.userId)
+            ),
+          ]
+        : [];
+  const sessionAttendanceRows =
+    sessionIds.length > 0 && sessionLearnerIds.length > 0
+      ? await getDb()
+          .select({
+            sessionId: classSessionAttendance.sessionId,
+            learnerId: classSessionAttendance.learnerId,
+            learnerName: users.fullName,
+            status: classSessionAttendance.status,
+            markedAt: classSessionAttendance.markedAt,
+          })
+          .from(classSessionAttendance)
+          .innerJoin(users, eq(classSessionAttendance.learnerId, users.id))
+          .where(
+            and(
+              inArray(classSessionAttendance.sessionId, sessionIds),
+              inArray(classSessionAttendance.learnerId, sessionLearnerIds)
+            )
+          )
       : [];
   const projectGroupRows =
     projectGroupIds.length > 0
@@ -326,6 +451,9 @@ export async function getLearningWorkspace(
   return {
     courses: activeMemberships,
     resources: [...latestResources.values()],
+    resourceProgress: resourceProgressRows,
+    classSessions: classSessionRows,
+    sessionAttendance: sessionAttendanceRows,
     announcements: visibleAnnouncements.map((announcement) => ({
       id: announcement.id,
       cohortId: announcement.cohortId,
@@ -820,6 +948,141 @@ export async function instructorCanManageClassGroup(userId: string, classGroupId
   return Boolean(assignment);
 }
 
+export async function getClassSession(sessionId: string) {
+  const [session] = await getDb()
+    .select()
+    .from(classSessions)
+    .where(eq(classSessions.id, sessionId))
+    .limit(1);
+  return session ?? null;
+}
+
+export async function classGroupBelongsToCohort(
+  classGroupId: string,
+  cohortId: string
+) {
+  const [group] = await getDb()
+    .select({ id: classGroups.id })
+    .from(classGroups)
+    .where(
+      and(
+        eq(classGroups.id, classGroupId),
+        eq(classGroups.cohortId, cohortId)
+      )
+    )
+    .limit(1);
+  return Boolean(group);
+}
+
+export async function createClassSession(input: {
+  cohortId: string;
+  classGroupId: string;
+  title: string;
+  description: string | null;
+  startsAt: Date;
+  endsAt: Date;
+  meetingUrl: string | null;
+  location: string | null;
+  createdBy: string;
+}) {
+  const [session] = await getDb()
+    .insert(classSessions)
+    .values(input)
+    .returning();
+  await getDb().insert(auditEvents).values({
+    actorId: input.createdBy,
+    action: "class_session.created",
+    entityType: "class_session",
+    entityId: session.id,
+    metadata: {
+      cohortId: input.cohortId,
+      classGroupId: input.classGroupId,
+      startsAt: input.startsAt.toISOString(),
+      endsAt: input.endsAt.toISOString(),
+    },
+  });
+  return session;
+}
+
+export async function isActiveLearnerInClassGroup(
+  learnerId: string,
+  classGroupId: string
+) {
+  const now = new Date();
+  const [membership] = await getDb()
+    .select({ id: memberships.id })
+    .from(memberships)
+    .innerJoin(users, eq(memberships.userId, users.id))
+    .where(
+      and(
+        eq(memberships.userId, learnerId),
+        eq(memberships.classGroupId, classGroupId),
+        eq(memberships.role, "learner"),
+        eq(users.accountState, "active"),
+        lte(memberships.startAt, now),
+        or(isNull(memberships.endAt), gt(memberships.endAt, now))
+      )
+    )
+    .limit(1);
+  return Boolean(membership);
+}
+
+export async function saveClassSessionAttendance(input: {
+  sessionId: string;
+  learnerId: string;
+  status: "present" | "absent" | "excused" | null;
+  markedBy: string;
+}) {
+  let attendance: typeof classSessionAttendance.$inferSelect | null = null;
+  if (input.status === null) {
+    const [deleted] = await getDb()
+      .delete(classSessionAttendance)
+      .where(
+        and(
+          eq(classSessionAttendance.sessionId, input.sessionId),
+          eq(classSessionAttendance.learnerId, input.learnerId)
+        )
+      )
+      .returning({ id: classSessionAttendance.id });
+    if (!deleted) return null;
+  } else {
+    const [saved] = await getDb()
+      .insert(classSessionAttendance)
+      .values({
+        sessionId: input.sessionId,
+        learnerId: input.learnerId,
+        status: input.status,
+        markedBy: input.markedBy,
+        markedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [
+          classSessionAttendance.sessionId,
+          classSessionAttendance.learnerId,
+        ],
+        set: {
+          status: input.status,
+          markedBy: input.markedBy,
+          markedAt: new Date(),
+        },
+      })
+      .returning();
+    attendance = saved ?? null;
+    if (!attendance) return null;
+  }
+  await getDb().insert(auditEvents).values({
+    actorId: input.markedBy,
+    action: "class_session.attendance_updated",
+    entityType: "class_session",
+    entityId: input.sessionId,
+    metadata: {
+      learnerId: input.learnerId,
+      status: input.status,
+    },
+  });
+  return attendance;
+}
+
 export async function getResourceVersion(resourceId: string) {
   const [resource] = await getDb()
     .select()
@@ -827,6 +1090,82 @@ export async function getResourceVersion(resourceId: string) {
     .where(eq(learningResources.id, resourceId))
     .limit(1);
   return resource ?? null;
+}
+
+export async function setLearningResourceProgress(
+  learnerId: string,
+  resourceId: string,
+  completed: boolean
+) {
+  const [selectedResource] = await getDb()
+    .select()
+    .from(learningResources)
+    .where(eq(learningResources.id, resourceId))
+    .limit(1);
+  if (!selectedResource) return null;
+
+  const [latestResource] = await getDb()
+    .select()
+    .from(learningResources)
+    .where(eq(learningResources.resourceKey, selectedResource.resourceKey))
+    .orderBy(desc(learningResources.version))
+    .limit(1);
+  const now = new Date();
+  if (
+    !latestResource ||
+    latestResource.id !== selectedResource.id ||
+    !latestResource.published ||
+    latestResource.releaseAt > now
+  ) {
+    return null;
+  }
+
+  const membershipConditions = [
+    eq(memberships.userId, learnerId),
+    eq(memberships.cohortId, latestResource.cohortId),
+    eq(memberships.role, "learner"),
+    lte(memberships.startAt, now),
+    or(isNull(memberships.endAt), gt(memberships.endAt, now)),
+  ];
+  if (latestResource.classGroupId) {
+    membershipConditions.push(eq(memberships.classGroupId, latestResource.classGroupId));
+  }
+  const [membership] = await getDb()
+    .select({ id: memberships.id })
+    .from(memberships)
+    .where(and(...membershipConditions))
+    .limit(1);
+  if (!membership) return null;
+
+  const [progress] = await getDb()
+    .insert(learningResourceProgress)
+    .values({
+      resourceId: latestResource.id,
+      learnerId,
+      completedAt: completed ? now : null,
+    })
+    .onConflictDoUpdate({
+      target: [
+        learningResourceProgress.learnerId,
+        learningResourceProgress.resourceId,
+      ],
+      set: {
+        completedAt: completed ? now : null,
+        updatedAt: now,
+      },
+    })
+    .returning();
+  await getDb().insert(auditEvents).values({
+    actorId: learnerId,
+    action: "learning_resource.progress_updated",
+    entityType: "learning_resource",
+    entityId: latestResource.id,
+    metadata: {
+      resourceId: latestResource.id,
+      completed,
+    },
+  });
+  return progress;
 }
 
 export async function createLearningResource(

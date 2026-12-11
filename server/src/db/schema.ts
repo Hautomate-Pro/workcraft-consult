@@ -27,6 +27,13 @@ export const cohortStatus = pgEnum("cohort_status", [
   "completed",
   "archived",
 ]);
+export const paymentProvider = pgEnum("payment_provider", ["paystack", "stripe"]);
+export const paymentCurrency = pgEnum("payment_currency", ["NGN", "GBP"]);
+export const registrationPaymentStatus = pgEnum("registration_payment_status", [
+  "pending",
+  "paid",
+  "failed",
+]);
 export const membershipRole = pgEnum("membership_role", [
   "learner",
   "trainer",
@@ -55,6 +62,11 @@ export const projectMilestoneStatus = pgEnum("project_milestone_status", [
   "in_progress",
   "completed",
 ]);
+export const attendanceStatus = pgEnum("attendance_status", [
+  "present",
+  "absent",
+  "excused",
+]);
 
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -80,6 +92,10 @@ export const accountInvitations = pgTable(
     tokenHash: text("token_hash").notNull().unique(),
     invitedBy: uuid("invited_by").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    cohortId: uuid("cohort_id"),
+    paymentProvider: paymentProvider("payment_provider"),
+    currency: paymentCurrency("currency"),
+    amountMinor: integer("amount_minor"),
     acceptedAt: timestamp("accepted_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: createdAt(),
@@ -107,9 +123,39 @@ export const cohorts = pgTable("cohorts", {
   startDate: timestamp("start_date", { withTimezone: true }).notNull(),
   endDate: timestamp("end_date", { withTimezone: true }).notNull(),
   timezone: text("timezone").notNull().default("Africa/Lagos"),
+  paymentProvider: paymentProvider("payment_provider"),
+  currency: paymentCurrency("currency"),
+  tuitionAmountMinor: integer("tuition_amount_minor"),
   status: cohortStatus("status").notNull().default("draft"),
   createdAt: createdAt(),
 });
+
+export const registrationPayments = pgTable(
+  "registration_payments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    invitationId: uuid("invitation_id").notNull(),
+    provider: paymentProvider("provider").notNull(),
+    providerReference: text("provider_reference"),
+    checkoutUrl: text("checkout_url"),
+    amountMinor: integer("amount_minor").notNull(),
+    currency: paymentCurrency("currency").notNull(),
+    status: registrationPaymentStatus("status").notNull().default("pending"),
+    fullName: text("full_name").notNull(),
+    passwordHash: text("password_hash"),
+    userId: uuid("user_id"),
+    createdAt: createdAt(),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("registration_payment_provider_reference_idx")
+      .on(t.providerReference)
+      .where(sql`${t.providerReference} is not null`),
+    uniqueIndex("registration_payment_pending_invitation_idx")
+      .on(t.invitationId)
+      .where(sql`${t.status} = 'pending'`),
+  ]
+);
 
 export const classGroups = pgTable("class_groups", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -295,6 +341,23 @@ export const learningResources = pgTable(
   ]
 );
 
+export const learningResourceProgress = pgTable(
+  "learning_resource_progress",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    resourceId: uuid("resource_id").notNull(),
+    learnerId: uuid("learner_id").notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("learning_resource_progress_learner_resource_idx").on(
+      t.learnerId,
+      t.resourceId
+    ),
+  ]
+);
+
 export const learningAnnouncements = pgTable("learning_announcements", {
   id: uuid("id").defaultRandom().primaryKey(),
   cohortId: uuid("cohort_id").notNull(),
@@ -306,6 +369,38 @@ export const learningAnnouncements = pgTable("learning_announcements", {
   authorId: uuid("author_id").notNull(),
   createdAt: createdAt(),
 });
+
+export const classSessions = pgTable("class_sessions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  cohortId: uuid("cohort_id").notNull(),
+  classGroupId: uuid("class_group_id").notNull(),
+  title: text("title").notNull(),
+  description: text("description"),
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+  endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+  meetingUrl: text("meeting_url"),
+  location: text("location"),
+  createdBy: uuid("created_by").notNull(),
+  createdAt: createdAt(),
+});
+
+export const classSessionAttendance = pgTable(
+  "class_session_attendance",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    sessionId: uuid("session_id").notNull(),
+    learnerId: uuid("learner_id").notNull(),
+    status: attendanceStatus("status").notNull(),
+    markedBy: uuid("marked_by").notNull(),
+    markedAt: timestamp("marked_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("class_session_attendance_learner_idx").on(
+      t.sessionId,
+      t.learnerId
+    ),
+  ]
+);
 
 export const interestRegistrations = pgTable(
   "interest_registrations",

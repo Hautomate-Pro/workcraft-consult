@@ -1,48 +1,18 @@
 import type { NextFunction, Request, Response } from "express";
-import { hash } from "bcryptjs";
-import { getDb, users } from "../db";
-import { findInvitation, registerInvitedUser } from "../repositories/invitation.repository";
+import { findInvitation } from "../repositories/invitation.repository";
 import {
   authenticate,
   COOKIE_NAME,
   cookieOptions,
   signSession,
 } from "../services/auth.service";
-import { loginSchema, registrationSchema } from "../types/schemas";
+import { loginSchema } from "../types/schemas";
 import { parseBody } from "../utils/http";
 
-export async function register(req: Request, res: Response, next: NextFunction) {
-  const data = parseBody(registrationSchema, req, res);
-  if (!data) return;
-  try {
-    const passwordHash = await hash(data.password, 12);
-    if (data.invitationToken) {
-      const created = await registerInvitedUser({
-        token: data.invitationToken,
-        email: data.email,
-        fullName: data.fullName,
-        passwordHash,
-      });
-      if (!created) {
-        res.status(400).json({
-          error: "This invitation is invalid, expired, already used, or does not match your email.",
-        });
-        return;
-      }
-    } else {
-      await getDb()
-        .insert(users)
-        .values({
-          fullName: data.fullName,
-          email: data.email,
-          passwordHash,
-        })
-        .onConflictDoNothing({ target: users.email });
-    }
-    res.status(202).json({ ok: true });
-  } catch (err) {
-    next(err);
-  }
+export function register(_req: Request, res: Response) {
+  res.status(410).json({
+    error: "Direct registration is disabled. Use a valid learner invitation to complete registration and payment.",
+  });
 }
 
 export async function getInvitation(req: Request, res: Response, next: NextFunction) {

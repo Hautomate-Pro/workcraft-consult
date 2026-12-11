@@ -6,6 +6,7 @@ import {
   createClassGroup,
   createCohort,
   createCourse,
+  updateCohortPricing,
   createMembership,
   createProjectGroup,
   listLearningSetup,
@@ -23,6 +24,7 @@ import {
   listInvitations,
   revokeInvitation,
 } from "../repositories/invitation.repository";
+import { listRegistrationPayments } from "../repositories/registration-payment.repository";
 import { sendAccountStateEmail, sendInvitationEmail } from "../services/email.service";
 
 const statusBody = z.object({ status: z.enum(["new", "read", "replied"]) });
@@ -46,6 +48,15 @@ const cohortBody = z.object({
   startDate: z.string().datetime(),
   endDate: z.string().datetime(),
   timezone: z.string().trim().min(1).max(80),
+  paymentProvider: z.enum(["paystack", "stripe"]),
+  tuitionAmount: z.number().positive().max(21_474_836.47, "Tuition amount exceeds the supported range.")
+    .refine((value) => Number.isSafeInteger(Math.round(value * 100))),
+});
+const cohortPricingBody = z.object({
+  paymentProvider: z.enum(["paystack", "stripe"]),
+  tuitionAmount: z.number().positive().max(21_474_836.47, "Tuition amount exceeds the supported range.")
+    .refine((value) => Number.isSafeInteger(Math.round(value * 100))),
+  reason: z.string().trim().min(3).max(1000),
 });
 const cohortStatusBody = z.object({
   status: z.enum(["active", "completed", "archived"]),
@@ -74,6 +85,7 @@ const userRoleBody = z.object({
 });
 const invitationBody = z.object({
   email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()),
+  cohortId: z.string().uuid(),
 });
 const invitationRevokeBody = z.object({
   reason: z.string().trim().min(3).max(1000),
@@ -267,12 +279,41 @@ export async function postCohort(req: Request, res: Response, next: NextFunction
       res.status(404).json({ error: "Course not found." });
       return;
     }
+    const { paymentProvider, tuitionAmount, ...cohortFields } = parsed.data;
     const cohort = await createCohort(res.locals.user.id, {
-      ...parsed.data,
+      ...cohortFields,
       startDate,
       endDate,
+      paymentProvider,
+      currency: paymentProvider === "paystack" ? "NGN" : "GBP",
+      tuitionAmountMinor: Math.round(tuitionAmount * 100),
     });
     res.status(201).json({ cohort });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function patchCohortPricing(req: Request, res: Response, next: NextFunction) {
+  const id = idParam.safeParse(req.params.id);
+  const parsed = cohortPricingBody.safeParse(req.body);
+  if (!id.success || !parsed.success) {
+    res.status(400).json({ error: "Provide a valid payment provider, tuition amount, and reason." });
+    return;
+  }
+  try {
+    const { paymentProvider, tuitionAmount, reason } = parsed.data;
+    const updated = await updateCohortPricing(res.locals.user.id, id.data, {
+      paymentProvider,
+      currency: paymentProvider === "paystack" ? "NGN" : "GBP",
+      tuitionAmountMinor: Math.round(tuitionAmount * 100),
+      reason,
+    });
+    if (!updated) {
+      res.status(404).json({ error: "Cohort not found." });
+      return;
+    }
+    res.json({ ok: true });
   } catch (error) {
     next(error);
   }
@@ -434,19 +475,35 @@ export async function getInvitations(_req: Request, res: Response, next: NextFun
   }
 }
 
+export async function getRegistrationPayments(_req: Request, res: Response, next: NextFunction) {
+  try {
+    res.json({ items: await listRegistrationPayments() });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function postInvitation(req: Request, res: Response, next: NextFunction) {
   const parsed = invitationBody.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: "Enter a valid email address." });
+    res.status(400).json({ error: "Provide a valid email address and configured cohort." });
     return;
   }
   try {
-    const result = await createInvitation(res.locals.user.id, parsed.data.email);
+    const result = await createInvitation(
+      res.locals.user.id,
+      parsed.data.email,
+      parsed.data.cohortId
+    );
     if ("error" in result) {
       const message =
         result.error === "account_exists"
           ? "An account already exists for that email."
-          : "An active invitation already exists. Please try again.";
+          : result.error === "cohort_payment_not_configured"
+            ? "Configure tuition and a payment provider for this cohort before inviting learners."
+            : result.error === "payment_in_progress"
+              ? "A payment is already in progress for this email. Wait for it to finish before sending another invitation."
+              : "An active invitation already exists. Please try again.";
       res.status(409).json({ error: message });
       return;
     }
@@ -456,6 +513,11 @@ export async function postInvitation(req: Request, res: Response, next: NextFunc
         email: result.invitation.email,
         token: result.token,
         expiresAt: result.invitation.expiresAt,
+        cohortName: result.invitation.cohortName,
+        courseTitle: result.invitation.courseTitle,
+        amountMinor: result.invitation.amountMinor,
+        currency: result.invitation.currency,
+        paymentProvider: result.invitation.paymentProvider,
       });
       deliveryStatus = delivery.status;
     } catch (error) {
@@ -484,7 +546,13 @@ export async function patchInvitationRevoke(req: Request, res: Response, next: N
   }
   try {
     const revoked = await revokeInvitation(res.locals.user.id, id.data, parsed.data.reason);
-    if (!revoked) {
+    if (revoked === "payment_in_progress") {
+      res.status(409).json({
+        error: "This invitation has an active checkout. Wait for it to finish before revoking the invitation.",
+      });
+      return;
+    }
+    if (revoked === "not_found") {
       res.status(404).json({ error: "Invitation not found or already used." });
       return;
     }

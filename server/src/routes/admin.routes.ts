@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   exportInterestCsv,
   getInvitations,
+  getRegistrationPayments,
   deleteMembership,
   getInterest,
   getLearningSetup,
@@ -12,6 +13,7 @@ import {
   updateUserRole,
   postClassGroup,
   postCohort,
+  patchCohortPricing,
   patchCohortStatus,
   postCourse,
   postMembership,
@@ -34,9 +36,11 @@ router.patch("/users/:id/role", updateUserRole);
 router.get("/invitations", getInvitations);
 router.post("/invitations", postInvitation);
 router.patch("/invitations/:id/revoke", patchInvitationRevoke);
+router.get("/payments", getRegistrationPayments);
 router.get("/learning-setup", getLearningSetup);
 router.post("/courses", postCourse);
 router.post("/cohorts", postCohort);
+router.patch("/cohorts/:id/pricing", patchCohortPricing);
 router.patch("/cohorts/:id/status", patchCohortStatus);
 router.post("/cohorts/:id/class-groups", postClassGroup);
 router.post("/cohorts/:id/project-groups", postProjectGroup);

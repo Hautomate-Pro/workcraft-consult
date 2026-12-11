@@ -20,6 +20,7 @@ import {
   updateUserRole,
   updateMessageStatus,
   updateCohortStatus,
+  updateCohortPricing,
   type AccountState,
   type AdminUserRow,
   type InterestRow,
@@ -56,6 +57,13 @@ function formatDate(iso: string): string {
   });
 }
 
+function formatTuition(amountMinor: number, currency: "NGN" | "GBP") {
+  return new Intl.NumberFormat(currency === "NGN" ? "en-NG" : "en-GB", {
+    style: "currency",
+    currency,
+  }).format(amountMinor / 100);
+}
+
 export function AdminPage() {
   useDocumentTitle("Admin");
   const [tab, setTab] = useState<Tab>("signups");
@@ -70,6 +78,7 @@ export function AdminPage() {
   const [noticeTone, setNoticeTone] = useState<"success" | "warning">("success");
   const [interestInviteLink, setInterestInviteLink] = useState("");
   const [invitingInterestEmail, setInvitingInterestEmail] = useState("");
+  const [interestInviteCohortId, setInterestInviteCohortId] = useState("");
   const [query, setQuery] = useState("");
   const [courseTitle, setCourseTitle] = useState("");
   const [courseSlug, setCourseSlug] = useState("");
@@ -77,6 +86,14 @@ export function AdminPage() {
   const [cohortName, setCohortName] = useState("");
   const [cohortStart, setCohortStart] = useState("");
   const [cohortEnd, setCohortEnd] = useState("");
+  const [cohortPaymentProvider, setCohortPaymentProvider] = useState<"paystack" | "stripe">("paystack");
+  const [cohortTuitionAmount, setCohortTuitionAmount] = useState("");
+  const [editingPricing, setEditingPricing] = useState<{
+    cohortId: string;
+    paymentProvider: "paystack" | "stripe";
+    tuitionAmount: string;
+    reason: string;
+  } | null>(null);
   const [groupCohortId, setGroupCohortId] = useState("");
   const [groupType, setGroupType] = useState<"class" | "project">("class");
   const [groupName, setGroupName] = useState("");
@@ -133,6 +150,13 @@ export function AdminPage() {
 
   const newCount = messages.filter((m) => m.status === "new").length;
   const activeUsers = users.filter((user) => user.accountState === "active");
+  const payableCohorts = learningSetup?.cohorts.filter(
+    (cohort) =>
+      cohort.paymentProvider &&
+      cohort.currency &&
+      cohort.tuitionAmountMinor !== null &&
+      cohort.tuitionAmountMinor > 0
+  ) ?? [];
   const selectedAssignmentUser = activeUsers.find((user) => user.id === assignmentUserId);
   const assignmentGroups =
     assignmentGroupType === "class"
@@ -199,10 +223,26 @@ export function AdminPage() {
         startDate: new Date(cohortStart).toISOString(),
         endDate: new Date(cohortEnd).toISOString(),
         timezone: "Africa/Lagos",
+        paymentProvider: cohortPaymentProvider,
+        tuitionAmount: Number(cohortTuitionAmount),
       });
       setCohortName("");
       setCohortStart("");
       setCohortEnd("");
+      setCohortTuitionAmount("");
+    });
+  }
+
+  function submitCohortPricing(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingPricing) return;
+    void runLearningMutation(async () => {
+      await updateCohortPricing(editingPricing.cohortId, {
+        paymentProvider: editingPricing.paymentProvider,
+        tuitionAmount: Number(editingPricing.tuitionAmount),
+        reason: editingPricing.reason,
+      });
+      setEditingPricing(null);
     });
   }
 
@@ -330,13 +370,22 @@ export function AdminPage() {
   }
 
   async function inviteInterestSignup(email: string) {
-    if (!window.confirm(`Send a learner portal invitation to ${email}?`)) return;
+    const cohort = learningSetup?.cohorts.find(
+      (item) => item.id === interestInviteCohortId
+    );
+    if (!cohort?.paymentProvider || !cohort.currency || !cohort.tuitionAmountMinor) {
+      setError("Choose a cohort with tuition and a payment provider configured.");
+      return;
+    }
+    if (!window.confirm(
+      `Invite ${email} to ${cohort.name} for ${formatTuition(cohort.tuitionAmountMinor, cohort.currency)}?`
+    )) return;
     setInvitingInterestEmail(email);
     setError("");
     setNotice("");
     setInterestInviteLink("");
     try {
-      const result = await createAccountInvitation(email);
+      const result = await createAccountInvitation(email, cohort.id);
       setNotice(
         `${result.invitation.email}: ${result.deliveryMessage} The invitation expires ${formatDate(result.invitation.expiresAt)}.`
       );
@@ -435,8 +484,36 @@ export function AdminPage() {
           ) : tab === "signups" ? (
             <div className="mt-6">
               <p className="mb-4 text-sm text-muted">
-                These are programme-interest submissions, not learner accounts. Invite someone here to create an account; after they accept, you can approve and assign them under Accounts.
+                These are programme-interest submissions, not learner accounts. Choose a priced cohort before inviting someone. They complete registration and tuition payment from the invitation, then their learner account remains pending your approval.
               </p>
+              <label className="mb-4 grid max-w-xl gap-1 text-sm font-semibold text-fg">
+                Cohort for learner invitations
+                <select
+                  required
+                  value={interestInviteCohortId}
+                  onChange={(event) => {
+                    setInterestInviteCohortId(event.target.value);
+                    setInterestInviteLink("");
+                    setNotice("");
+                  }}
+                  className="rounded-lg border border-line bg-surface px-3 py-2"
+                >
+                  <option value="">Select a cohort with tuition configured</option>
+                  {payableCohorts.map((cohort) => {
+                    if (cohort.tuitionAmountMinor === null || !cohort.currency) return null;
+                    return (
+                      <option key={cohort.id} value={cohort.id}>
+                        {cohort.courseTitle} · {cohort.name} · {formatTuition(cohort.tuitionAmountMinor, cohort.currency)}
+                      </option>
+                    );
+                  })}
+                </select>
+                {payableCohorts.length === 0 && (
+                  <span className="font-normal text-muted">
+                    Configure a cohort’s tuition and gateway in Cohorts &amp; groups first.
+                  </span>
+                )}
+              </label>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <label className="relative block w-full max-w-sm">
                   <span className="sr-only">Search interest sign-ups</span>
@@ -501,7 +578,7 @@ export function AdminPage() {
                             ) : (
                               <button
                                 type="button"
-                                disabled={Boolean(invitingInterestEmail)}
+                                disabled={Boolean(invitingInterestEmail) || !interestInviteCohortId}
                                 onClick={() => void inviteInterestSignup(row.email)}
                                 className="text-sm font-bold text-accent hover:underline disabled:opacity-60"
                               >
@@ -669,30 +746,131 @@ export function AdminPage() {
                             <input required type="datetime-local" value={cohortEnd} onChange={(event) => setCohortEnd(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
                           </label>
                         </div>
-                        <p className="text-xs text-muted">Timezone: Africa/Lagos</p>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="grid gap-1 text-sm font-semibold text-fg sm:col-span-2">
+                            Payment provider
+                            <select
+                              value={cohortPaymentProvider}
+                              onChange={(event) => setCohortPaymentProvider(event.target.value as "paystack" | "stripe")}
+                              className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+                            >
+                              <option value="paystack">Paystack · NGN</option>
+                              <option value="stripe">Stripe · GBP</option>
+                            </select>
+                          </label>
+                        </div>
+                        <label className="grid gap-1 text-sm font-semibold text-fg">
+                          Tuition amount ({cohortPaymentProvider === "paystack" ? "NGN" : "GBP"})
+                          <input
+                            required
+                            type="number"
+                            min="0.01"
+                            max="100000000"
+                            step="0.01"
+                            value={cohortTuitionAmount}
+                            onChange={(event) => setCohortTuitionAmount(event.target.value)}
+                            className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+                          />
+                        </label>
                         <button disabled={saving || !learningSetup?.courses.length} className="min-h-10 rounded-lg bg-brand px-4 py-2 text-sm font-bold text-brand-fg disabled:opacity-60">Create cohort</button>
                       </form>
                       {learningSetup?.cohorts.map((cohort) => (
-                        <div key={cohort.id} className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line p-3">
-                          <div>
-                            <p className="text-sm font-semibold text-fg">{cohort.name} · {cohort.courseTitle}</p>
-                            <p className="mt-1 text-xs capitalize text-muted">
-                              {cohort.status} · {formatDate(cohort.startDate)} – {formatDate(cohort.endDate)}
-                            </p>
+                        <div key={cohort.id} className="mt-3 rounded-lg border border-line p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <p className="text-sm font-semibold text-fg">{cohort.name} · {cohort.courseTitle}</p>
+                              <p className="mt-1 text-xs capitalize text-muted">
+                                {cohort.status} · {formatDate(cohort.startDate)} – {formatDate(cohort.endDate)} · {cohort.timezone}
+                              </p>
+                              <p className="mt-1 text-xs text-muted">
+                                {cohort.paymentProvider && cohort.currency && cohort.tuitionAmountMinor
+                                  ? `${cohort.paymentProvider === "paystack" ? "Paystack" : "Stripe"} · ${formatTuition(cohort.tuitionAmountMinor, cohort.currency)}`
+                                  : "Tuition and payment provider not configured"}
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => setEditingPricing({
+                                  cohortId: cohort.id,
+                                  paymentProvider: cohort.paymentProvider ?? "paystack",
+                                  tuitionAmount: cohort.tuitionAmountMinor
+                                    ? String(cohort.tuitionAmountMinor / 100)
+                                    : "",
+                                  reason: "",
+                                })}
+                                className="min-h-9 rounded-lg border border-line px-3 py-2 text-sm font-bold text-fg hover:bg-surface-2 disabled:opacity-60"
+                              >
+                                Set tuition
+                              </button>
+                              {nextCohortStatus[cohort.status] && (
+                                <button
+                                  type="button"
+                                  disabled={saving}
+                                  onClick={() => void changeCohortStatus(cohort)}
+                                  className="min-h-9 rounded-lg border border-line px-3 py-2 text-sm font-bold text-fg hover:bg-surface-2 disabled:opacity-60"
+                                >
+                                  {cohort.status === "draft"
+                                    ? "Activate cohort"
+                                    : cohort.status === "active"
+                                      ? "Mark completed"
+                                      : "Archive cohort"}
+                                </button>
+                              )}
+                            </div>
                           </div>
-                          {nextCohortStatus[cohort.status] && (
-                            <button
-                              type="button"
-                              disabled={saving}
-                              onClick={() => void changeCohortStatus(cohort)}
-                              className="min-h-9 rounded-lg border border-line px-3 py-2 text-sm font-bold text-fg hover:bg-surface-2 disabled:opacity-60"
-                            >
-                              {cohort.status === "draft"
-                                ? "Activate cohort"
-                                : cohort.status === "active"
-                                  ? "Mark completed"
-                                  : "Archive cohort"}
-                            </button>
+                          {editingPricing?.cohortId === cohort.id && (
+                            <form onSubmit={submitCohortPricing} className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
+                              <label className="grid gap-1 text-sm font-semibold text-fg">
+                                Payment provider
+                                <select
+                                  value={editingPricing.paymentProvider}
+                                  onChange={(event) => setEditingPricing({
+                                    ...editingPricing,
+                                    paymentProvider: event.target.value as "paystack" | "stripe",
+                                  })}
+                                  className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+                                >
+                                  <option value="paystack">Paystack · NGN</option>
+                                  <option value="stripe">Stripe · GBP</option>
+                                </select>
+                              </label>
+                              <label className="grid gap-1 text-sm font-semibold text-fg">
+                                Tuition ({editingPricing.paymentProvider === "paystack" ? "NGN" : "GBP"})
+                                <input
+                                  required
+                                  type="number"
+                                  min="0.01"
+                                  max="100000000"
+                                  step="0.01"
+                                  value={editingPricing.tuitionAmount}
+                                  onChange={(event) => setEditingPricing({
+                                    ...editingPricing,
+                                    tuitionAmount: event.target.value,
+                                  })}
+                                  className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+                                />
+                              </label>
+                              <label className="grid gap-1 text-sm font-semibold text-fg sm:col-span-2">
+                                Reason for price change
+                                <input
+                                  required
+                                  minLength={3}
+                                  maxLength={1000}
+                                  value={editingPricing.reason}
+                                  onChange={(event) => setEditingPricing({
+                                    ...editingPricing,
+                                    reason: event.target.value,
+                                  })}
+                                  className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+                                />
+                              </label>
+                              <div className="flex gap-2 sm:col-span-2">
+                                <button disabled={saving} className="min-h-9 rounded-lg bg-brand px-3 py-2 text-sm font-bold text-brand-fg disabled:opacity-60">Save tuition</button>
+                                <button type="button" onClick={() => setEditingPricing(null)} className="min-h-9 rounded-lg border border-line px-3 py-2 text-sm font-bold text-fg">Cancel</button>
+                              </div>
+                            </form>
                           )}
                         </div>
                       ))}

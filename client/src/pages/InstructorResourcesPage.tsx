@@ -83,6 +83,24 @@ export function InstructorResourcesPage() {
     workspace?.groupLearners
       .filter((learner) => learner.classGroupId === announcementClassGroupId)
       .sort((a, b) => a.fullName.localeCompare(b.fullName)) ?? [];
+  const resourceCompletion = new Map(
+    (workspace?.resources ?? []).map((resource) => {
+      const learners = (workspace?.groupLearners ?? []).filter(
+        (learner) =>
+          learner.cohortId === resource.cohortId &&
+          (!resource.classGroupId || learner.classGroupId === resource.classGroupId)
+      );
+      const completedLearnerIds = new Set(
+        (workspace?.resourceProgress ?? [])
+          .filter(
+            (progress) =>
+              progress.resourceId === resource.id && progress.completedAt
+          )
+          .map((progress) => progress.learnerId)
+      );
+      return [resource.id, { learners, completedLearnerIds }] as const;
+    })
+  );
 
   async function submitResource(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -376,6 +394,40 @@ export function InstructorResourcesPage() {
                             {resource.module} · {resource.published ? "Published" : "Draft"}
                             {resource.changeNote ? ` · ${resource.changeNote}` : ""}
                           </p>
+                          {resource.published && (
+                            <details className="mt-2 text-sm">
+                              <summary className="cursor-pointer font-semibold text-accent">
+                                Learner completion
+                              </summary>
+                              {resourceCompletion.get(resource.id)?.learners.length ? (
+                                <div className="mt-2">
+                                  <p className="text-xs text-muted">
+                                    {resourceCompletion.get(resource.id)?.completedLearnerIds.size} of{" "}
+                                    {resourceCompletion.get(resource.id)?.learners.length} learners completed
+                                  </p>
+                                  <ul className="mt-2 space-y-1">
+                                    {resourceCompletion.get(resource.id)?.learners.map((learner) => {
+                                      const completed = resourceCompletion
+                                        .get(resource.id)
+                                        ?.completedLearnerIds.has(learner.userId);
+                                      return (
+                                        <li key={learner.userId} className="flex items-center justify-between gap-3 text-xs">
+                                          <span className="text-fg">{learner.fullName}</span>
+                                          <span className={completed ? "text-ok" : "text-muted"}>
+                                            {completed ? "Complete" : "Not complete"}
+                                          </span>
+                                        </li>
+                                      );
+                                    })}
+                                  </ul>
+                                </div>
+                              ) : (
+                                <p className="mt-2 text-xs text-muted">
+                                  No active learners are assigned to this resource’s class group.
+                                </p>
+                              )}
+                            </details>
+                          )}
                         </li>
                       ))}
                     </ul>

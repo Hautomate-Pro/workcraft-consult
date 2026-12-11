@@ -99,6 +99,33 @@ export type LearningWorkspace = {
     changeNote: string | null;
     createdAt: string;
   }>;
+  resourceProgress: Array<{
+    resourceId: string;
+    learnerId: string;
+    learnerName: string;
+    completedAt: string | null;
+  }>;
+  classSessions: Array<{
+    id: string;
+    cohortId: string;
+    classGroupId: string;
+    cohortName: string;
+    courseTitle: string;
+    classGroupName: string;
+    title: string;
+    description: string | null;
+    startsAt: string;
+    endsAt: string;
+    meetingUrl: string | null;
+    location: string | null;
+  }>;
+  sessionAttendance: Array<{
+    sessionId: string;
+    learnerId: string;
+    learnerName: string;
+    status: "present" | "absent" | "excused";
+    markedAt: string;
+  }>;
   announcements: Array<{
     id: string;
     cohortId: string;
@@ -257,6 +284,9 @@ export type LearningSetup = {
     startDate: string;
     endDate: string;
     timezone: string;
+    paymentProvider: "paystack" | "stripe" | null;
+    currency: "NGN" | "GBP" | null;
+    tuitionAmountMinor: number | null;
     status: CohortStatus;
   }>;
   classGroups: Array<{ id: string; cohortId: string; name: string; createdAt: string }>;
@@ -368,21 +398,17 @@ async function expectOk(result: Promise<Record<string, unknown>>): Promise<Succe
 export const submitInterest = (payload: InterestPayload) => expectOk(postJson("/api/interest", payload));
 export const submitContact = (payload: ContactPayload) => expectOk(postJson("/api/contact", payload));
 
-export type RegistrationPayload = {
-  fullName: string;
-  email: string;
-  password: string;
-  invitationToken?: string;
-};
-
-export const registerAccount = (payload: RegistrationPayload) =>
-  expectOk(postJson("/api/auth/register", payload));
-
 export type AccountInvitationRow = {
   id: string;
   email: string;
   createdAt: string;
   expiresAt: string;
+  cohortId: string | null;
+  cohortName: string | null;
+  paymentProvider: "paystack" | "stripe" | null;
+  currency: "NGN" | "GBP" | null;
+  amountMinor: number | null;
+  pendingPayment: boolean;
   acceptedAt: string | null;
   revokedAt: string | null;
 };
@@ -392,13 +418,13 @@ export async function fetchAccountInvitations(): Promise<AccountInvitationRow[]>
   return Array.isArray(result.items) ? (result.items as AccountInvitationRow[]) : [];
 }
 
-export async function createAccountInvitation(email: string): Promise<{
+export async function createAccountInvitation(email: string, cohortId: string): Promise<{
   invitation: Pick<AccountInvitationRow, "id" | "email" | "expiresAt">;
   token: string;
   deliveryStatus: "sent" | "not_configured" | "failed";
   deliveryMessage: string;
 }> {
-  const result = await postJson("/api/admin/invitations", { email });
+  const result = await postJson("/api/admin/invitations", { email, cohortId });
   if (
     isRecord(result.invitation) &&
     typeof result.invitation.id === "string" &&
@@ -427,14 +453,35 @@ export async function createAccountInvitation(email: string): Promise<{
 export async function fetchAccountInvitation(token: string): Promise<{
   email: string;
   expiresAt: string;
+  cohortId: string;
+  cohortName: string;
+  courseTitle: string;
+  paymentProvider: "paystack" | "stripe";
+  currency: "NGN" | "GBP";
+  amountMinor: number;
 }> {
   const result = await request(`/api/auth/invitations/${encodeURIComponent(token)}`);
   if (
     isRecord(result.invitation) &&
     typeof result.invitation.email === "string" &&
-    typeof result.invitation.expiresAt === "string"
+    typeof result.invitation.expiresAt === "string" &&
+    typeof result.invitation.cohortId === "string" &&
+    typeof result.invitation.cohortName === "string" &&
+    typeof result.invitation.courseTitle === "string" &&
+    (result.invitation.paymentProvider === "paystack" || result.invitation.paymentProvider === "stripe") &&
+    (result.invitation.currency === "NGN" || result.invitation.currency === "GBP") &&
+    typeof result.invitation.amountMinor === "number"
   ) {
-    return { email: result.invitation.email, expiresAt: result.invitation.expiresAt };
+    return {
+      email: result.invitation.email,
+      expiresAt: result.invitation.expiresAt,
+      cohortId: result.invitation.cohortId,
+      cohortName: result.invitation.cohortName,
+      courseTitle: result.invitation.courseTitle,
+      paymentProvider: result.invitation.paymentProvider,
+      currency: result.invitation.currency,
+      amountMinor: result.invitation.amountMinor,
+    };
   }
   throw new ApiError(500, "The server returned an unexpected response. Please try again.");
 }
@@ -466,6 +513,73 @@ export async function fetchMe(): Promise<SessionUser | null> {
 }
 
 export const signOut = () => expectOk(postJson("/api/auth/logout"));
+
+export type RegistrationPaymentStatus = "pending" | "paid" | "failed";
+
+export async function startRegistrationPayment(payload: {
+  fullName: string;
+  email: string;
+  password: string;
+  invitationToken: string;
+}): Promise<{ paymentId: string; checkoutUrl: string }> {
+  const result = await postJson("/api/payments/registration-checkout", payload);
+  if (
+    typeof result.paymentId === "string" &&
+    typeof result.checkoutUrl === "string" &&
+    /^https:\/\//i.test(result.checkoutUrl)
+  ) {
+    return { paymentId: result.paymentId, checkoutUrl: result.checkoutUrl };
+  }
+  throw new ApiError(500, "The server returned an unexpected checkout response.");
+}
+
+export async function verifyRegistrationPayment(
+  paymentId: string,
+  payload: { providerReference?: string; checkoutSessionId?: string } = {}
+): Promise<{
+  status: RegistrationPaymentStatus;
+  amountMinor: number;
+  currency: "NGN" | "GBP";
+}> {
+  const result = await request(`/api/payments/registrations/${paymentId}/verify`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (
+    (result.status === "pending" || result.status === "paid" || result.status === "failed") &&
+    typeof result.amountMinor === "number" &&
+    (result.currency === "NGN" || result.currency === "GBP")
+  ) {
+    return {
+      status: result.status,
+      amountMinor: result.amountMinor,
+      currency: result.currency,
+    };
+  }
+  throw new ApiError(500, "The server returned an unexpected payment status.");
+}
+
+export type RegistrationPaymentRow = {
+  id: string;
+  email: string;
+  fullName: string;
+  cohortName: string | null;
+  courseTitle: string | null;
+  provider: "paystack" | "stripe";
+  currency: "NGN" | "GBP";
+  amountMinor: number;
+  status: RegistrationPaymentStatus;
+  createdAt: string;
+  paidAt: string | null;
+};
+
+export async function fetchRegistrationPayments(): Promise<RegistrationPaymentRow[]> {
+  const result = await request("/api/admin/payments");
+  if (!Array.isArray(result.items)) {
+    throw new ApiError(500, "The server returned an unexpected payment list.");
+  }
+  return result.items as RegistrationPaymentRow[];
+}
 
 export async function fetchInterest(): Promise<InterestRow[]> {
   const result = await request("/api/admin/interest");
@@ -530,6 +644,9 @@ export async function fetchLearningWorkspace(): Promise<LearningWorkspace> {
     !isRecord(result.workspace) ||
     !Array.isArray(result.workspace.courses) ||
     !Array.isArray(result.workspace.resources) ||
+    !Array.isArray(result.workspace.resourceProgress) ||
+    !Array.isArray(result.workspace.classSessions) ||
+    !Array.isArray(result.workspace.sessionAttendance) ||
     !Array.isArray(result.workspace.announcements) ||
     !Array.isArray(result.workspace.groupLearners) ||
     !Array.isArray(result.workspace.projectGroups) ||
@@ -626,7 +743,18 @@ export const createCohort = (payload: {
   startDate: string;
   endDate: string;
   timezone: string;
+  paymentProvider: "paystack" | "stripe";
+  tuitionAmount: number;
 }) => request("/api/admin/cohorts", { method: "POST", body: JSON.stringify(payload) });
+
+export const updateCohortPricing = (
+  cohortId: string,
+  payload: { paymentProvider: "paystack" | "stripe"; tuitionAmount: number; reason: string }
+) =>
+  request(`/api/admin/cohorts/${cohortId}/pricing`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
 
 export const updateCohortStatus = (
   cohortId: string,
@@ -784,6 +912,40 @@ export const updateMilestoneProgress = (
   request(`/api/learning/project-milestones/${id}/progress`, {
     method: "PATCH",
     body: JSON.stringify(payload),
+  });
+
+export const updateLearningResourceProgress = (
+  id: string,
+  payload: { completed: boolean }
+) =>
+  request(`/api/learning/resources/${id}/progress`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
+export const createClassSession = (payload: {
+  cohortId: string;
+  classGroupId: string;
+  title: string;
+  description?: string;
+  startsAt: string;
+  endsAt: string;
+  meetingUrl?: string;
+  location?: string;
+}) =>
+  request("/api/learning/class-sessions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const updateClassSessionAttendance = (
+  sessionId: string,
+  learnerId: string,
+  status: "present" | "absent" | "excused" | null
+) =>
+  request(`/api/learning/class-sessions/${sessionId}/attendance/${learnerId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
   });
 
 export const savePortfolioEntry = (

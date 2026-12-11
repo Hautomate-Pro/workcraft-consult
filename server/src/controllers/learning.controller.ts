@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import {
   createLearningResource,
   createLearningResourceVersion,
+  createClassSession,
   createProjectMilestone,
   createLearningAnnouncement,
   createProjectGroupMessage as saveProjectGroupMessage,
@@ -18,6 +19,9 @@ import {
   getProjectSubmissionForLearner,
   getPublicPortfolio as fetchPublicPortfolio,
   getResourceVersion,
+  getClassSession,
+  classGroupBelongsToCohort,
+  isActiveLearnerInClassGroup,
   instructorCanReviewProjectGroup,
   instructorCanAccessProjectGroup,
   instructorCanManageClassGroup,
@@ -29,6 +33,8 @@ import {
   saveGroupDeliverable,
   saveProjectSubmission,
   savePortfolioEntry,
+  setLearningResourceProgress,
+  saveClassSessionAttendance,
 } from "../repositories/learning.repository";
 import {
   sendLearningAnnouncementEmails,
@@ -51,6 +57,40 @@ const resourceBody = z.object({
 const versionBody = z.object({
   url: z.string().url().max(2048).refine((value) => /^https?:\/\//i.test(value)),
   changeNote: z.string().trim().max(1000).optional(),
+});
+
+const learningResourceProgressBody = z.object({
+  completed: z.boolean(),
+});
+
+const classSessionBody = z
+  .object({
+    cohortId: z.string().uuid(),
+    classGroupId: z.string().uuid(),
+    title: z.string().trim().min(2).max(200),
+    description: z.string().trim().max(2000).optional(),
+    startsAt: z.string().datetime(),
+    endsAt: z.string().datetime(),
+    meetingUrl: z
+      .string()
+      .trim()
+      .url()
+      .max(2048)
+      .refine((value) => /^https?:\/\//i.test(value))
+      .optional(),
+    location: z.string().trim().max(300).optional(),
+  })
+  .refine(
+    (value) => Boolean(value.meetingUrl || value.location),
+    { message: "Provide a meeting link or a location for learners." }
+  )
+  .refine(
+    (value) => new Date(value.endsAt).getTime() > new Date(value.startsAt).getTime(),
+    { message: "The session end time must be after its start time." }
+  );
+
+const sessionAttendanceBody = z.object({
+  status: z.enum(["present", "absent", "excused"]).nullable(),
 });
 
 const announcementBody = z.object({
@@ -228,6 +268,145 @@ export async function createResourceVersion(
       parsed.data.url
     );
     res.status(201).json({ resource });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateLearningResourceProgress(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  if (res.locals.user.role !== "learner") {
+    res.status(403).json({ error: "Only learners can update their lesson progress." });
+    return;
+  }
+  const id = z.string().uuid().safeParse(req.params.id);
+  const parsed = learningResourceProgressBody.safeParse(req.body);
+  if (!id.success || !parsed.success) {
+    res.status(400).json({ error: "Choose whether this resource is complete." });
+    return;
+  }
+  try {
+    const progress = await setLearningResourceProgress(
+      res.locals.user.id,
+      id.data,
+      parsed.data.completed
+    );
+    if (!progress) {
+      res.status(404).json({ error: "This resource is not available in your assigned cohort." });
+      return;
+    }
+    res.json({ progress });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function postClassSession(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  if (res.locals.user.role !== "instructor") {
+    res.status(403).json({ error: "Only instructors can schedule class sessions." });
+    return;
+  }
+  const parsed = classSessionBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: parsed.error.issues[0]?.message ?? "Please check the class session details.",
+    });
+    return;
+  }
+  try {
+    if (
+      !(await classGroupBelongsToCohort(
+        parsed.data.classGroupId,
+        parsed.data.cohortId
+      ))
+    ) {
+      res.status(400).json({ error: "Select a class group in the chosen cohort." });
+      return;
+    }
+    if (
+      !(await instructorCanManageClassGroup(
+        res.locals.user.id,
+        parsed.data.classGroupId
+      ))
+    ) {
+      res.status(403).json({ error: "You can only schedule sessions for assigned class groups." });
+      return;
+    }
+    const session = await createClassSession({
+      cohortId: parsed.data.cohortId,
+      classGroupId: parsed.data.classGroupId,
+      title: parsed.data.title,
+      description: parsed.data.description || null,
+      startsAt: new Date(parsed.data.startsAt),
+      endsAt: new Date(parsed.data.endsAt),
+      meetingUrl: parsed.data.meetingUrl || null,
+      location: parsed.data.location || null,
+      createdBy: res.locals.user.id,
+    });
+    res.status(201).json({ session });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function patchClassSessionAttendance(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  if (res.locals.user.role !== "instructor") {
+    res.status(403).json({ error: "Only instructors can record attendance." });
+    return;
+  }
+  const sessionId = z.string().uuid().safeParse(req.params.id);
+  const learnerId = z.string().uuid().safeParse(req.params.learnerId);
+  const parsed = sessionAttendanceBody.safeParse(req.body);
+  if (!sessionId.success || !learnerId.success || !parsed.success) {
+    res.status(400).json({ error: "Provide a valid session, learner, and attendance status." });
+    return;
+  }
+  try {
+    const session = await getClassSession(sessionId.data);
+    if (!session) {
+      res.status(404).json({ error: "Class session not found." });
+      return;
+    }
+    if (session.endsAt > new Date()) {
+      res.status(409).json({ error: "Attendance can be recorded after the session has ended." });
+      return;
+    }
+    if (
+      !(await instructorCanManageClassGroup(
+        res.locals.user.id,
+        session.classGroupId
+      ))
+    ) {
+      res.status(403).json({ error: "You can only record attendance for assigned class groups." });
+      return;
+    }
+    if (
+      !(await isActiveLearnerInClassGroup(
+        learnerId.data,
+        session.classGroupId
+      ))
+    ) {
+      res.status(404).json({ error: "Active learner not found in this class group." });
+      return;
+    }
+    const attendance = await saveClassSessionAttendance({
+      sessionId: session.id,
+      learnerId: learnerId.data,
+      status: parsed.data.status,
+      markedBy: res.locals.user.id,
+    });
+    res.json({ attendance });
   } catch (error) {
     next(error);
   }

@@ -5,6 +5,11 @@ type InvitationEmailInput = {
   email: string;
   token: string;
   expiresAt: Date;
+  cohortName: string;
+  courseTitle: string;
+  amountMinor: number;
+  currency: "NGN" | "GBP";
+  paymentProvider: "paystack" | "stripe";
 };
 
 type AccountStateEmailInput = {
@@ -125,25 +130,37 @@ export async function sendInvitationEmail(
     timeStyle: "short",
     timeZone: "UTC",
   });
+  const amount = new Intl.NumberFormat(
+    input.currency === "NGN" ? "en-NG" : "en-GB",
+    { style: "currency", currency: input.currency }
+  ).format(input.amountMinor / 100);
+  const paymentGateway = input.paymentProvider === "paystack" ? "Paystack" : "Stripe";
   const safeLink = escapeHtml(link);
+  const programme = `${input.courseTitle} · ${input.cohortName}`;
+  const safeProgramme = escapeHtml(programme);
+  const safeAmount = escapeHtml(amount);
 
   return sendEmail({
     email: input.email,
-    subject: "Your Workcraft Consult learner invitation",
+    subject: `Your Workcraft Consult registration for ${input.cohortName}`,
     text: [
-      "You have been invited to create a Workcraft Consult learner account.",
+      `You have been invited to register for ${programme}.`,
+      `Tuition: ${amount}.`,
+      `Payment is completed through secure ${paymentGateway} checkout.`,
       "",
-      `Accept your invitation: ${link}`,
+      `Complete your registration and payment: ${link}`,
       `This link expires ${expiry} UTC and can only be used once.`,
-      "After applying, an administrator must approve your account before you can sign in.",
+      "After successful payment, an administrator must approve your account before you can sign in.",
       "",
       "If you were not expecting this invitation, you can ignore this email.",
     ].join("\n"),
     html: [
-      "<p>You have been invited to create a Workcraft Consult learner account.</p>",
-      `<p><a href="${safeLink}">Accept your invitation</a></p>`,
+      `<p>You have been invited to register for ${safeProgramme}.</p>`,
+      `<p>Tuition: <strong>${safeAmount}</strong>.</p>`,
+      `<p>Payment is completed through secure ${paymentGateway} checkout.</p>`,
+      `<p><a href="${safeLink}">Complete your registration and payment</a></p>`,
       `<p>This link expires ${escapeHtml(expiry)} UTC and can only be used once.</p>`,
-      "<p>After applying, an administrator must approve your account before you can sign in.</p>",
+      "<p>After successful payment, an administrator must approve your account before you can sign in.</p>",
       "<p>If you were not expecting this invitation, you can ignore this email.</p>",
     ].join(""),
   });
