@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getDb, classGroups, cohorts } from "../db";
 import { and, eq } from "drizzle-orm";
 import {
+  createLearningResourceUploadSession,
   createLearningResource,
   createLearningResourceVersion,
   createClassSession,
@@ -19,6 +20,12 @@ import {
   getProjectSubmissionForLearner,
   getPublicPortfolio as fetchPublicPortfolio,
   getResourceVersion,
+  getLearningResourceForDownload,
+  getLearningResourceStorageBytes,
+  getLearningResourceUploadSession,
+  getExpiredLearningResourceUploadSessions,
+  deleteLearningResourceUploadSession,
+  getResourceByUploadSessionId,
   getClassSession,
   classGroupBelongsToCohort,
   isActiveLearnerInClassGroup,
@@ -37,6 +44,14 @@ import {
   saveClassSessionAttendance,
 } from "../repositories/learning.repository";
 import {
+  createCourseFileDownloadUrl,
+  createCourseFileUploadSignature,
+  deleteCourseFile,
+  inspectCourseFile,
+  isCourseFileStorageConfigured,
+  type CloudinaryResourceType,
+} from "../services/course-file-storage.service";
+import {
   sendLearningAnnouncementEmails,
   sendProjectGroupMessageEmails,
 } from "../services/email.service";
@@ -48,16 +63,98 @@ const resourceBody = z.object({
   title: z.string().trim().min(1).max(200),
   description: z.string().trim().max(2000).optional(),
   kind: z.enum(["document", "slides", "template", "recording", "link"]),
-  url: z.string().url().max(2048).refine((value) => /^https?:\/\//i.test(value)),
+  url: z.string().url().max(2048).refine((value) => /^https?:\/\//i.test(value)).optional(),
+  uploadId: z.string().uuid().optional(),
   required: z.boolean().default(false),
   releaseAt: z.string().datetime().optional(),
   published: z.boolean().default(false),
+}).superRefine((value, context) => {
+  if (Boolean(value.url) === Boolean(value.uploadId)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Provide either a hosted URL or an uploaded file.",
+    });
+  }
+  if (value.uploadId && (value.kind === "recording" || value.kind === "link")) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Recordings and links must use a hosted URL.",
+    });
+  }
 });
 
 const versionBody = z.object({
-  url: z.string().url().max(2048).refine((value) => /^https?:\/\//i.test(value)),
+  url: z.string().url().max(2048).refine((value) => /^https?:\/\//i.test(value)).optional(),
+  uploadId: z.string().uuid().optional(),
   changeNote: z.string().trim().max(1000).optional(),
+}).superRefine((value, context) => {
+  if (Boolean(value.url) === Boolean(value.uploadId)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Provide either a hosted URL or an uploaded file.",
+    });
+  }
 });
+
+const resourceUploadBody = z.object({
+  cohortId: z.string().uuid(),
+  classGroupId: z.string().uuid().optional().nullable(),
+  fileName: z.string().trim().min(1).max(255),
+  sizeBytes: z.number().int().min(1).max(25 * 1024 * 1024),
+});
+
+const RESOURCE_FILE_TYPES: Record<
+  string,
+  { contentType: string; resourceType: CloudinaryResourceType }
+> = {
+  ".pdf": { contentType: "application/pdf", resourceType: "raw" },
+  ".doc": { contentType: "application/msword", resourceType: "raw" },
+  ".docx": {
+    contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    resourceType: "raw",
+  },
+  ".ppt": { contentType: "application/vnd.ms-powerpoint", resourceType: "raw" },
+  ".pptx": {
+    contentType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    resourceType: "raw",
+  },
+  ".xls": { contentType: "application/vnd.ms-excel", resourceType: "raw" },
+  ".xlsx": {
+    contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    resourceType: "raw",
+  },
+  ".odt": { contentType: "application/vnd.oasis.opendocument.text", resourceType: "raw" },
+  ".odp": {
+    contentType: "application/vnd.oasis.opendocument.presentation",
+    resourceType: "raw",
+  },
+  ".ods": {
+    contentType: "application/vnd.oasis.opendocument.spreadsheet",
+    resourceType: "raw",
+  },
+  ".csv": { contentType: "text/csv", resourceType: "raw" },
+  ".txt": { contentType: "text/plain", resourceType: "raw" },
+  ".png": { contentType: "image/png", resourceType: "image" },
+  ".jpg": { contentType: "image/jpeg", resourceType: "image" },
+  ".jpeg": { contentType: "image/jpeg", resourceType: "image" },
+  ".webp": { contentType: "image/webp", resourceType: "image" },
+  ".gif": { contentType: "image/gif", resourceType: "image" },
+};
+
+const RESOURCE_STORAGE_CAP_BYTES = 8_000_000_000;
+
+function safeResourceFileName(fileName: string) {
+  return fileName
+    .replace(/[\\/]/g, "_")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .trim();
+}
+
+function cloudinaryResourceType(
+  value: string | null | undefined
+): CloudinaryResourceType | null {
+  return value === "raw" || value === "image" ? value : null;
+}
 
 const learningResourceProgressBody = z.object({
   completed: z.boolean(),
@@ -176,6 +273,108 @@ export async function getWorkspace(_req: Request, res: Response, next: NextFunct
   }
 }
 
+export async function createResourceUpload(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  const parsed = resourceUploadBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Choose an allowed file no larger than 25 MB." });
+    return;
+  }
+  if (!isCourseFileStorageConfigured()) {
+    res.status(503).json({ error: "Cloudinary course-file storage is not configured yet." });
+    return;
+  }
+
+  const actor = res.locals.user;
+  const { cohortId, classGroupId, sizeBytes } = parsed.data;
+  const fileName = safeResourceFileName(parsed.data.fileName);
+  const extension = fileName.toLowerCase().match(/\.[^.]+$/)?.[0] ?? "";
+  const fileType = RESOURCE_FILE_TYPES[extension];
+  if (!fileName || !fileType) {
+    res.status(400).json({
+      error: "Upload a PDF, Office/OpenDocument file, CSV/TXT file, or PNG/JPEG/WebP/GIF image.",
+    });
+    return;
+  }
+
+  try {
+    const [cohort] = await getDb()
+      .select({ id: cohorts.id })
+      .from(cohorts)
+      .where(eq(cohorts.id, cohortId))
+      .limit(1);
+    if (!cohort) {
+      res.status(404).json({ error: "Cohort not found." });
+      return;
+    }
+
+    if (classGroupId) {
+      if (!(await classGroupBelongsToCohort(classGroupId, cohortId))) {
+        res.status(400).json({ error: "The class group does not belong to this cohort." });
+        return;
+      }
+    }
+
+    if (
+      actor.role === "instructor" &&
+      (!classGroupId ||
+        !(await instructorCanManageClassGroup(actor.id, classGroupId)))
+    ) {
+      res.status(403).json({ error: "You can only upload resources for assigned class groups." });
+      return;
+    }
+
+    const now = new Date();
+    const expiredSessions = await getExpiredLearningResourceUploadSessions(now);
+    for (const expired of expiredSessions) {
+      const expiredResourceType = cloudinaryResourceType(expired.storageResourceType);
+      if (expired.storageProvider !== "cloudinary" || !expiredResourceType) {
+        throw new Error("An expired course-file upload has an unsupported storage provider.");
+      }
+      await deleteCourseFile(expired.objectKey, expiredResourceType);
+      await deleteLearningResourceUploadSession(expired.id);
+    }
+
+    if (
+      (await getLearningResourceStorageBytes(now)) + sizeBytes >
+      RESOURCE_STORAGE_CAP_BYTES
+    ) {
+      res.status(413).json({
+        error: "The 8 GB course file storage limit has been reached. No further uploads can be created.",
+      });
+      return;
+    }
+
+    const uploadId = crypto.randomUUID();
+    const objectKey = `course-resources/${uploadId}${
+      fileType.resourceType === "raw" ? extension : ""
+    }`;
+    const signature = createCourseFileUploadSignature(
+      objectKey,
+      fileType.resourceType
+    );
+    const session = await createLearningResourceUploadSession({
+      id: uploadId,
+      objectKey,
+      uploadedBy: actor.id,
+      storageProvider: "cloudinary",
+      storageResourceType: fileType.resourceType,
+      cohortId,
+      classGroupId: classGroupId ?? null,
+      fileName,
+      contentType: fileType.contentType,
+      sizeBytes,
+      expiresAt: new Date(now.getTime() + 55 * 60 * 1000),
+    });
+    res.status(201).json({ uploadId: session.id, ...signature });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function createResource(req: Request, res: Response, next: NextFunction) {
   const parsed = resourceBody.safeParse(req.body);
   if (!parsed.success) {
@@ -184,7 +383,7 @@ export async function createResource(req: Request, res: Response, next: NextFunc
   }
 
   const actor = res.locals.user;
-  const { cohortId, classGroupId, releaseAt, ...fields } = parsed.data;
+  const { cohortId, classGroupId, releaseAt, url, uploadId, ...fields } = parsed.data;
   try {
     const [cohort] = await getDb()
       .select({ id: cohorts.id })
@@ -218,18 +417,117 @@ export async function createResource(req: Request, res: Response, next: NextFunc
       }
     }
 
+    let uploadSession = null;
+    if (uploadId) {
+      const existing = await getResourceByUploadSessionId(uploadId);
+      if (existing) {
+        if (existing.authorId !== actor.id && actor.role !== "admin") {
+          res.status(404).json({ error: "Upload not found." });
+          return;
+        }
+        res.status(201).json({ resource: existing });
+        return;
+      }
+      uploadSession = await getLearningResourceUploadSession(uploadId, actor.id);
+      if (
+        !uploadSession ||
+        uploadSession.expiresAt <= new Date() ||
+        uploadSession.cohortId !== cohortId ||
+        uploadSession.classGroupId !== (classGroupId ?? null)
+      ) {
+        res.status(400).json({ error: "The uploaded file has expired or does not match this class group. Upload it again." });
+        return;
+      }
+      const storageResourceType = cloudinaryResourceType(
+        uploadSession.storageResourceType
+      );
+      if (
+        uploadSession.storageProvider !== "cloudinary" ||
+        !storageResourceType
+      ) {
+        res.status(400).json({ error: "This upload uses an unsupported storage provider." });
+        return;
+      }
+      const storedObject = await inspectCourseFile(
+        uploadSession.objectKey,
+        storageResourceType
+      );
+      if (
+        storedObject.bytes !== uploadSession.sizeBytes ||
+        storedObject.public_id !== uploadSession.objectKey ||
+        storedObject.resource_type !== storageResourceType ||
+        storedObject.type !== "authenticated"
+      ) {
+        await deleteCourseFile(uploadSession.objectKey, storageResourceType);
+        await deleteLearningResourceUploadSession(uploadSession.id);
+        res.status(400).json({ error: "The uploaded file could not be verified. Please upload it again." });
+        return;
+      }
+    }
+
     const resource = await createLearningResource(
       {
         ...fields,
         cohortId,
         classGroupId: classGroupId ?? null,
         description: fields.description ?? null,
+        url: url ?? null,
+        storageKey: uploadSession?.objectKey ?? null,
+        storageProvider: uploadSession?.storageProvider ?? null,
+        storageResourceType: uploadSession?.storageResourceType ?? null,
+        fileName: uploadSession?.fileName ?? null,
+        contentType: uploadSession?.contentType ?? null,
+        sizeBytes: uploadSession?.sizeBytes ?? null,
+        uploadSessionId: uploadSession?.id ?? null,
         releaseAt: releaseAt ? new Date(releaseAt) : new Date(),
         authorId: actor.id,
       },
       crypto.randomUUID()
     );
+    if (uploadSession) {
+      await deleteLearningResourceUploadSession(uploadSession.id);
+    }
     res.status(201).json({ resource });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function downloadResource(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  const id = z.string().uuid().safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: "Resource not found." });
+    return;
+  }
+  try {
+    const actor = res.locals.user;
+    const resource = await getLearningResourceForDownload(
+      id.data,
+      actor.id,
+      actor.role
+    );
+    if (!resource || !resource.storageKey || !resource.fileName || !resource.contentType) {
+      res.status(404).json({ error: "This file is not available to your account." });
+      return;
+    }
+    const storageResourceType = cloudinaryResourceType(
+      resource.storageResourceType ?? ""
+    );
+    if (resource.storageProvider !== "cloudinary" || !storageResourceType) {
+      res.status(503).json({ error: "This file's storage provider is not available." });
+      return;
+    }
+    const downloadUrl = await createCourseFileDownloadUrl(
+      resource.storageKey,
+      storageResourceType,
+      resource.fileName
+    );
+    res.setHeader("Cache-Control", "no-store");
+    res.redirect(302, downloadUrl);
   } catch (error) {
     next(error);
   }
@@ -262,11 +560,93 @@ export async function createResourceVersion(
       res.status(403).json({ error: "You can only manage resources for assigned class groups." });
       return;
     }
+    if (
+      parsed.data.uploadId &&
+      (previous.kind === "recording" || previous.kind === "link")
+    ) {
+      res.status(400).json({ error: "Recordings and links must use a hosted URL." });
+      return;
+    }
+    let asset: {
+      url: string | null;
+      storageKey?: string | null;
+      storageProvider?: "cloudinary" | "r2" | null;
+      storageResourceType?: string | null;
+      fileName?: string | null;
+      contentType?: string | null;
+      sizeBytes?: number | null;
+      uploadSessionId?: string | null;
+    } = { url: parsed.data.url ?? null };
+    if (parsed.data.uploadId) {
+      const existing = await getResourceByUploadSessionId(parsed.data.uploadId);
+      if (existing) {
+        if (
+          existing.authorId !== actor.id ||
+          existing.resourceKey !== previous.resourceKey
+        ) {
+          res.status(404).json({ error: "Upload not found." });
+          return;
+        }
+        res.status(201).json({ resource: existing });
+        return;
+      }
+      const uploadSession = await getLearningResourceUploadSession(
+        parsed.data.uploadId,
+        actor.id
+      );
+      if (
+        !uploadSession ||
+        uploadSession.expiresAt <= new Date() ||
+        uploadSession.cohortId !== previous.cohortId ||
+        uploadSession.classGroupId !== previous.classGroupId
+      ) {
+        res.status(400).json({ error: "The uploaded file has expired or does not match this resource. Upload it again." });
+        return;
+      }
+      const storageResourceType = cloudinaryResourceType(
+        uploadSession.storageResourceType
+      );
+      if (
+        uploadSession.storageProvider !== "cloudinary" ||
+        !storageResourceType
+      ) {
+        res.status(400).json({ error: "This upload uses an unsupported storage provider." });
+        return;
+      }
+      const storedObject = await inspectCourseFile(
+        uploadSession.objectKey,
+        storageResourceType
+      );
+      if (
+        storedObject.bytes !== uploadSession.sizeBytes ||
+        storedObject.public_id !== uploadSession.objectKey ||
+        storedObject.resource_type !== storageResourceType ||
+        storedObject.type !== "authenticated"
+      ) {
+        await deleteCourseFile(uploadSession.objectKey, storageResourceType);
+        await deleteLearningResourceUploadSession(uploadSession.id);
+        res.status(400).json({ error: "The uploaded file could not be verified. Please upload it again." });
+        return;
+      }
+      asset = {
+        url: null,
+        storageKey: uploadSession.objectKey,
+        storageProvider: uploadSession.storageProvider,
+        storageResourceType: uploadSession.storageResourceType,
+        fileName: uploadSession.fileName,
+        contentType: uploadSession.contentType,
+        sizeBytes: uploadSession.sizeBytes,
+        uploadSessionId: uploadSession.id,
+      };
+    }
     const resource = await createLearningResourceVersion(
       { ...previous, authorId: actor.id },
       parsed.data.changeNote,
-      parsed.data.url
+      asset
     );
+    if (parsed.data.uploadId) {
+      await deleteLearningResourceUploadSession(parsed.data.uploadId);
+    }
     res.status(201).json({ resource });
   } catch (error) {
     next(error);

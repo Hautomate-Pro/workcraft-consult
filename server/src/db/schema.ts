@@ -47,6 +47,10 @@ export const resourceKind = pgEnum("resource_kind", [
   "recording",
   "link",
 ]);
+export const learningStorageProvider = pgEnum("learning_storage_provider", [
+  "cloudinary",
+  "r2",
+]);
 export const projectSubmissionStatus = pgEnum("project_submission_status", [
   "submitted",
   "revision_requested",
@@ -328,7 +332,14 @@ export const learningResources = pgTable(
     title: text("title").notNull(),
     description: text("description"),
     kind: resourceKind("kind").notNull(),
-    url: text("url").notNull(),
+    url: text("url"),
+    storageKey: text("storage_key"),
+    storageProvider: learningStorageProvider("storage_provider"),
+    storageResourceType: text("storage_resource_type"),
+    fileName: text("file_name"),
+    contentType: text("content_type"),
+    sizeBytes: integer("size_bytes"),
+    uploadSessionId: uuid("upload_session_id"),
     required: boolean("required").notNull().default(false),
     releaseAt: timestamp("release_at", { withTimezone: true }).notNull().defaultNow(),
     published: boolean("published").notNull().default(false),
@@ -338,8 +349,26 @@ export const learningResources = pgTable(
   },
   (t) => [
     uniqueIndex("learning_resource_version_idx").on(t.resourceKey, t.version),
+    uniqueIndex("learning_resource_upload_session_idx")
+      .on(t.uploadSessionId)
+      .where(sql`${t.uploadSessionId} is not null`),
   ]
 );
+
+export const learningResourceUploads = pgTable("learning_resource_uploads", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  objectKey: text("object_key").notNull().unique(),
+  uploadedBy: uuid("uploaded_by").notNull(),
+  storageProvider: learningStorageProvider("storage_provider"),
+  storageResourceType: text("storage_resource_type"),
+  cohortId: uuid("cohort_id").notNull(),
+  classGroupId: uuid("class_group_id"),
+  fileName: text("file_name").notNull(),
+  contentType: text("content_type").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+});
 
 export const learningResourceProgress = pgTable(
   "learning_resource_progress",

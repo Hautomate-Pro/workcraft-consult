@@ -80,7 +80,23 @@ The Vite development server proxies `/api` requests to the Express server.
 
 ## Course resources and learning progress
 
-Instructors organize hosted course resources with a module or week label, choose whether each resource is required, and publish it immediately or schedule its release. Learners see released resources grouped by module, can mark each current resource version complete, and can undo that status. Instructors can expand each published resource to see completion by assigned learner. Completion is recorded per resource version, so publishing an updated version requires learners to mark that version complete separately.
+Instructors organize course resources with a module or week label, choose whether each resource is required, and publish it immediately or schedule its release. They can upload PDF, Office/OpenDocument, CSV/TXT, and common image files (up to 25 MB each), or add a hosted URL. Keep video recordings on a hosted service and share the link. Uploaded files are stored as private/authenticated Cloudinary assets; learners receive a time-limited download URL only after the resource is released and their active cohort/class-group membership is checked. Learners can mark each current resource version complete and undo that status. Instructors can expand each published resource to see completion by assigned learner. Completion is recorded per resource version.
+
+### Configure Cloudinary course-file storage
+
+Create a Cloudinary account and add these variables to the server's local `.env` file and the server's deployment environment. Never put the API secret in the client or source control:
+
+```text
+CLOUDINARY_CLOUD_NAME=
+CLOUDINARY_API_KEY=
+CLOUDINARY_API_SECRET=
+```
+
+Uploads use backend-generated signatures and authenticated delivery; the API secret stays on the server. Download links expire after five minutes. A link can still be shared while it is valid. Cloudinary's stricter token-based URL access is a paid-plan feature.
+
+The application accepts files up to 25 MB and tracks course-file storage up to 8 GB. Because uploads go directly from the browser to Cloudinary, the API verifies the actual uploaded size after the transfer and deletes oversized or mismatched files; an oversized transfer could temporarily consume Cloudinary usage before it is rejected. Cloudinary's free plan is $0 with no credit card required and includes 25 monthly credits shared across storage, delivery, and transformations (for example, 1 credit per GB of managed storage, per GB of image bandwidth, or per 1,000 transformations). Delivery traffic can use credits quickly, and the app's storage cap does not cap Cloudinary delivery or transformations. Monitor the [Cloudinary pricing and credit usage](https://cloudinary.com/pricing) in the Cloudinary console.
+
+Course-file storage schema migrations `server/drizzle/0016_famous_la_nuit.sql` and `server/drizzle/0017_hesitant_shard.sql` have been generated but not applied. Confirm `DATABASE_URL` targets the intended Neon branch before applying them. The schema records the storage provider so a future migration to R2 can support mixed providers without invalidating existing Cloudinary files.
 
 ## Class sessions and attendance
 
