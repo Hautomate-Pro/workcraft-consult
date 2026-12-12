@@ -23,6 +23,9 @@ const schema = z.object({
   PAYSTACK_SECRET_KEY: optional(z.string().min(1)),
   STRIPE_SECRET_KEY: optional(z.string().min(1)),
   STRIPE_WEBHOOK_SECRET: optional(z.string().min(1)),
+  CLOUDINARY_CLOUD_NAME: optional(z.string().min(1)),
+  CLOUDINARY_API_KEY: optional(z.string().min(1)),
+  CLOUDINARY_API_SECRET: optional(z.string().min(1)),
   ADMIN_EMAIL: optional(z.string().email()),
   ADMIN_PASSWORD: optional(z.string()),
   ADMIN_NAME: optional(z.string()),
@@ -34,6 +37,18 @@ export const env = schema.superRefine((values, context) => {
       code: z.ZodIssueCode.custom,
       path: ["RESEND_FROM_EMAIL"],
       message: "RESEND_FROM_EMAIL is required when RESEND_API_KEY is set.",
+    });
+  }
+  const cloudinaryConfiguration = [
+    values.CLOUDINARY_CLOUD_NAME,
+    values.CLOUDINARY_API_KEY,
+    values.CLOUDINARY_API_SECRET,
+  ];
+  if (cloudinaryConfiguration.some(Boolean) && !cloudinaryConfiguration.every(Boolean)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["CLOUDINARY_CLOUD_NAME"],
+      message: "All Cloudinary variables are required when course-file storage is configured.",
     });
   }
 }).parse(process.env);

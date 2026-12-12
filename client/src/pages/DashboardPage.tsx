@@ -207,6 +207,11 @@ export function DashboardPage() {
                                         {resource.description && (
                                           <p className="mt-1 text-sm leading-6 text-muted">{resource.description}</p>
                                         )}
+                                        {resource.fileName && (
+                                          <p className="mt-1 text-xs text-muted">
+                                            File: {resource.fileName}
+                                          </p>
+                                        )}
                                         {resource.changeNote && (
                                           <p className="mt-2 text-xs text-muted">
                                             Updated in version {resource.version}: {resource.changeNote}
@@ -215,12 +220,19 @@ export function DashboardPage() {
                                       </div>
                                       <div className="flex flex-wrap items-center gap-2">
                                         <a
-                                          href={resource.url}
+                                          href={
+                                            resource.fileName
+                                              ? `/api/learning/resources/${resource.id}/download`
+                                              : resource.url ?? undefined
+                                          }
                                           target="_blank"
                                           rel="noreferrer"
-                                          className="inline-flex min-h-9 items-center rounded-lg border border-line px-3 py-2 text-sm font-bold text-fg transition hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                          aria-disabled={!resource.fileName && !resource.url}
+                                          className={`inline-flex min-h-9 items-center rounded-lg border border-line px-3 py-2 text-sm font-bold text-fg transition hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                                            !resource.fileName && !resource.url ? "pointer-events-none opacity-50" : ""
+                                          }`}
                                         >
-                                          Open resource
+                                          {resource.fileName ? "Download file" : "Open resource"}
                                         </a>
                                         {user.role === "learner" && (
                                           <button

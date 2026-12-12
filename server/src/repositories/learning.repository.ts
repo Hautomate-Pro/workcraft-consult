@@ -25,6 +25,7 @@ import {
   learningAnnouncements,
   learningResourceProgress,
   learningResources,
+  learningResourceUploads,
   memberships,
   portfolioEntries,
   projectGroups,
@@ -450,7 +451,7 @@ export async function getLearningWorkspace(
 
   return {
     courses: activeMemberships,
-    resources: [...latestResources.values()],
+    resources: [...latestResources.values()].map(({ storageKey, ...resource }) => resource),
     resourceProgress: resourceProgressRows,
     classSessions: classSessionRows,
     sessionAttendance: sessionAttendanceRows,
@@ -1092,6 +1093,128 @@ export async function getResourceVersion(resourceId: string) {
   return resource ?? null;
 }
 
+export async function getLearningResourceForDownload(
+  resourceId: string,
+  userId: string,
+  role: "learner" | "instructor" | "admin"
+) {
+  const resource = await getResourceVersion(resourceId);
+  if (!resource) return null;
+
+  if (role === "admin") return resource;
+  if (role === "instructor") {
+    if (
+      !resource.classGroupId ||
+      !(await instructorCanManageClassGroup(userId, resource.classGroupId))
+    ) {
+      return null;
+    }
+    return resource;
+  }
+
+  const now = new Date();
+  if (!resource.published || resource.releaseAt > now) return null;
+  const latest = await getDb()
+    .select({ id: learningResources.id })
+    .from(learningResources)
+    .where(eq(learningResources.resourceKey, resource.resourceKey))
+    .orderBy(desc(learningResources.version))
+    .limit(1);
+  if (latest[0]?.id !== resource.id) return null;
+
+  const conditions = [
+    eq(memberships.userId, userId),
+    eq(memberships.cohortId, resource.cohortId),
+    eq(memberships.role, "learner"),
+    lte(memberships.startAt, now),
+    or(isNull(memberships.endAt), gt(memberships.endAt, now)),
+  ];
+  if (resource.classGroupId) {
+    conditions.push(eq(memberships.classGroupId, resource.classGroupId));
+  }
+  const [membership] = await getDb()
+    .select({ id: memberships.id })
+    .from(memberships)
+    .where(and(...conditions))
+    .limit(1);
+  return membership ? resource : null;
+}
+
+export async function getLearningResourceUploadSession(
+  uploadId: string,
+  uploadedBy: string
+) {
+  const [session] = await getDb()
+    .select()
+    .from(learningResourceUploads)
+    .where(
+      and(
+        eq(learningResourceUploads.id, uploadId),
+        eq(learningResourceUploads.uploadedBy, uploadedBy)
+      )
+    )
+    .limit(1);
+  return session ?? null;
+}
+
+export async function getExpiredLearningResourceUploadSessions(now: Date) {
+  return getDb()
+    .select()
+    .from(learningResourceUploads)
+    .where(lte(learningResourceUploads.expiresAt, now));
+}
+
+export async function deleteLearningResourceUploadSession(uploadId: string) {
+  await getDb()
+    .delete(learningResourceUploads)
+    .where(eq(learningResourceUploads.id, uploadId));
+}
+
+export async function createLearningResourceUploadSession(input: {
+  id: string;
+  objectKey: string;
+  uploadedBy: string;
+  storageProvider: "cloudinary" | "r2";
+  storageResourceType: string;
+  cohortId: string;
+  classGroupId: string | null;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  expiresAt: Date;
+}) {
+  const [session] = await getDb()
+    .insert(learningResourceUploads)
+    .values(input)
+    .returning();
+  return session;
+}
+
+export async function getLearningResourceStorageBytes(now: Date) {
+  const [resources] = await getDb()
+    .select({
+      bytes: sql<string>`coalesce(sum(${learningResources.sizeBytes}), 0)`,
+    })
+    .from(learningResources)
+    .where(isNotNull(learningResources.sizeBytes));
+  const [uploads] = await getDb()
+    .select({
+      bytes: sql<string>`coalesce(sum(${learningResourceUploads.sizeBytes}), 0)`,
+    })
+    .from(learningResourceUploads)
+    .where(gt(learningResourceUploads.expiresAt, now));
+  return Number(resources?.bytes ?? 0) + Number(uploads?.bytes ?? 0);
+}
+
+export async function getResourceByUploadSessionId(uploadSessionId: string) {
+  const [resource] = await getDb()
+    .select()
+    .from(learningResources)
+    .where(eq(learningResources.uploadSessionId, uploadSessionId))
+    .limit(1);
+  return resource ?? null;
+}
+
 export async function setLearningResourceProgress(
   learnerId: string,
   resourceId: string,
@@ -1188,7 +1311,16 @@ export async function createLearningResource(
 export async function createLearningResourceVersion(
   previous: typeof learningResources.$inferSelect,
   changeNote: string | undefined,
-  url: string
+  asset: {
+    url: string | null;
+    storageKey?: string | null;
+    storageProvider?: "cloudinary" | "r2" | null;
+    storageResourceType?: string | null;
+    fileName?: string | null;
+    contentType?: string | null;
+    sizeBytes?: number | null;
+    uploadSessionId?: string | null;
+  }
 ) {
   const [latest] = await getDb()
     .select({ version: learningResources.version })
@@ -1207,7 +1339,14 @@ export async function createLearningResourceVersion(
       title: previous.title,
       description: previous.description,
       kind: previous.kind,
-      url,
+      url: asset.url,
+      storageKey: asset.storageKey ?? null,
+      storageProvider: asset.storageProvider ?? null,
+      storageResourceType: asset.storageResourceType ?? null,
+      fileName: asset.fileName ?? null,
+      contentType: asset.contentType ?? null,
+      sizeBytes: asset.sizeBytes ?? null,
+      uploadSessionId: asset.uploadSessionId ?? null,
       required: previous.required,
       releaseAt: previous.releaseAt,
       published: previous.published,

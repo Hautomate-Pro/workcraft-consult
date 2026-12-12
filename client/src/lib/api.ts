@@ -92,7 +92,9 @@ export type LearningWorkspace = {
     title: string;
     description: string | null;
     kind: "document" | "slides" | "template" | "recording" | "link";
-    url: string;
+    url: string | null;
+    fileName: string | null;
+    sizeBytes: number | null;
     required: boolean;
     releaseAt: string;
     published: boolean;
@@ -324,6 +326,10 @@ export class ApiError extends Error {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function isStringRecord(value: unknown): value is Record<string, string> {
+  return isRecord(value) && Object.values(value).every((item) => typeof item === "string");
 }
 
 async function request(path: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
@@ -795,6 +801,64 @@ export const revokeMembership = (id: string, reason: string) =>
 
 export type LearningResourceKind = "document" | "slides" | "template" | "recording" | "link";
 
+export async function createLearningResourceUpload(payload: {
+  cohortId: string;
+  classGroupId: string | null;
+  fileName: string;
+  sizeBytes: number;
+}): Promise<{ uploadId: string; uploadUrl: string; uploadFields: Record<string, string> }> {
+  const result = await request("/api/learning/resources/uploads", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (
+    typeof result.uploadId !== "string" ||
+    typeof result.uploadUrl !== "string" ||
+    !isStringRecord(result.uploadFields)
+  ) {
+    throw new ApiError(500, "The server returned an unexpected upload response.");
+  }
+  return {
+    uploadId: result.uploadId,
+    uploadUrl: result.uploadUrl,
+    uploadFields: result.uploadFields,
+  };
+}
+
+export function uploadLearningResourceFile(
+  uploadUrl: string,
+  file: File,
+  uploadFields: Record<string, string>,
+  onProgress: (percentage: number) => void
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", uploadUrl);
+    request.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable) {
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    });
+    request.addEventListener("load", () => {
+      if (request.status >= 200 && request.status < 300) {
+        onProgress(100);
+        resolve();
+      } else {
+        reject(new ApiError(request.status, "The file upload failed. Please try again."));
+      }
+    });
+    request.addEventListener("error", () => {
+      reject(new ApiError(0, "Unable to reach Cloudinary. Please try the upload again."));
+    });
+    const formData = new FormData();
+    formData.append("file", file);
+    for (const [key, value] of Object.entries(uploadFields)) {
+      formData.append(key, value);
+    }
+    request.send(formData);
+  });
+}
+
 export const createLearningResource = (payload: {
   cohortId: string;
   classGroupId: string;
@@ -802,7 +866,8 @@ export const createLearningResource = (payload: {
   title: string;
   description?: string;
   kind: LearningResourceKind;
-  url: string;
+  url?: string;
+  uploadId?: string;
   required: boolean;
   releaseAt?: string;
   published: boolean;
@@ -981,7 +1046,7 @@ export async function fetchPublicPortfolio(learnerId: string): Promise<PublicPor
 
 export const createLearningResourceVersion = (
   id: string,
-  payload: { url: string; changeNote?: string }
+  payload: { url?: string; uploadId?: string; changeNote?: string }
 ) =>
   request(`/api/learning/resources/${id}/versions`, {
     method: "POST",

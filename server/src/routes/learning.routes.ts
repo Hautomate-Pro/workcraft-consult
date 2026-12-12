@@ -1,7 +1,9 @@
 import { Router } from "express";
 import {
   createResource,
+  createResourceUpload,
   createResourceVersion,
+  downloadResource,
   postClassSession,
   patchClassSessionAttendance,
   createAnnouncement,
@@ -34,12 +36,20 @@ router.patch("/group-deliverables/:id/review", reviewGroupDeliverableController)
 router.post("/project-milestones", createMilestone);
 router.patch("/project-milestones/:id/progress", updateMilestoneProgress);
 router.patch("/resources/:id/progress", updateLearningResourceProgress);
+router.get("/resources/:id/download", downloadResource);
 router.post("/class-sessions", postClassSession);
 router.patch(
   "/class-sessions/:id/attendance/:learnerId",
   patchClassSessionAttendance
 );
 router.put("/portfolio/:submissionId", saveLearnerPortfolioEntry);
+router.post("/resources/uploads", (req, res, next) => {
+  if (res.locals.user?.role !== "admin" && res.locals.user?.role !== "instructor") {
+    res.status(403).json({ error: "You do not have access to this." });
+    return;
+  }
+  next();
+}, createResourceUpload);
 router.post("/resources", (req, res, next) => {
   if (res.locals.user?.role !== "admin" && res.locals.user?.role !== "instructor") {
     res.status(403).json({ error: "You do not have access to this." });
