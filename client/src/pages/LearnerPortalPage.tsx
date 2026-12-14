@@ -79,6 +79,11 @@ export function LearnerPortalPage() {
                 onChange={(event) => setPassword(event.target.value)}
               />
             </div>
+            <p className="mt-4 text-right text-sm">
+              <Link to="/forgot-password" className="font-semibold text-accent underline-offset-4 hover:underline">
+                Forgot password?
+              </Link>
+            </p>
             {status === "error" && <p role="alert" className="mt-5 rounded-lg border border-bad/30 bg-surface-2 p-3 text-sm text-bad">{errorMessage}</p>}
             <button type="submit" disabled={status === "sending"} className="mt-6 inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-brand px-5 py-2.5 text-sm font-bold text-brand-fg transition hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:opacity-60">
               {status === "sending" ? formContent.sending : formContent.signIn}

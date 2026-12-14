@@ -1052,3 +1052,9 @@ export const createLearningResourceVersion = (
     method: "POST",
     body: JSON.stringify(payload),
   });
+
+
+export const requestPasswordReset = (email: string) =>
+  expectOk(postJson("/api/auth/forgot-password", { email }));
+export const resetPassword = (token: string, password: string) =>
+  expectOk(postJson("/api/auth/reset-password", { token, password }));

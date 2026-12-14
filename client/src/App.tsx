@@ -7,6 +7,7 @@ import { AdminPage } from "./pages/AdminPage";
 import { ContactPage } from "./pages/ContactPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { FAQPage } from "./pages/FAQPage";
+import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { HomePage } from "./pages/HomePage";
 import { InstructorResourcesPage } from "./pages/InstructorResourcesPage";
 import { InstructorProjectsPage } from "./pages/InstructorProjectsPage";
@@ -15,6 +16,7 @@ import { LearnerPortalPage } from "./pages/LearnerPortalPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
 import { RegisterAccountPage } from "./pages/RegisterAccountPage";
+import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { RegisterInterestPage } from "./pages/RegisterInterestPage";
 import { ServicesPage } from "./pages/ServicesPage";
 import { TrainingPage } from "./pages/TrainingPage";
@@ -40,6 +42,8 @@ export default function App() {
         <Route path="/register" element={<RegisterAccountPage />} />
         <Route path="/portfolio/:learnerId" element={<PortfolioPage />} />
         <Route path="/learner-portal" element={<LearnerPortalPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route
           path="/dashboard"
           element={

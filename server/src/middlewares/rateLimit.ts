@@ -36,3 +36,10 @@ export const invitationLookupLimiter = rateLimit({
   limit: 60,
   message: { error: "Too many invitation checks. Please try again in a few minutes." },
 });
+
+export const passwordResetLimiter = rateLimit({
+  ...base,
+  windowMs: 15 * 60 * 1000,
+  limit: 8,
+  message: { error: "Too many password reset attempts. Please try again in a few minutes." },
+});

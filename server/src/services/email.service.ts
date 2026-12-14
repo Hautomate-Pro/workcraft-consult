@@ -308,3 +308,53 @@ export async function sendProjectGroupMessageEmails(
   }
   return { status: "sent" };
 }
+
+
+export async function sendPasswordResetEmail(input: {
+  email: string;
+  fullName: string;
+  token: string;
+}): Promise<EmailDeliveryResult> {
+  if (!env.RESEND_API_KEY) return { status: "not_configured" };
+
+  const resetUrl = new URL("/reset-password", env.CLIENT_ORIGIN);
+  resetUrl.searchParams.set("token", input.token);
+  const link = resetUrl.toString();
+  const safeName = escapeHtml(input.fullName);
+  const safeLink = escapeHtml(link);
+
+  return sendEmail({
+    email: input.email,
+    subject: "Reset your Workcraft Consult password",
+    text: [
+      `Hello ${input.fullName},`,
+      "",
+      "Use this link to choose a new password. It can be used once and expires in 1 hour:",
+      link,
+      "",
+      "If you did not ask for this, you can ignore this email and your password will stay the same.",
+    ].join("\n"),
+    html: [
+      `<p>Hello ${safeName},</p>`,
+      "<p>Use this link to choose a new password. It can be used once and expires in 1 hour:</p>",
+      `<p><a href="${safeLink}">Reset your password</a></p>`,
+      "<p>If you did not ask for this, you can ignore this email and your password will stay the same.</p>",
+    ].join(""),
+  });
+}
+
+export async function sendPasswordChangedEmail(input: {
+  email: string;
+  fullName: string;
+}): Promise<EmailDeliveryResult> {
+  if (!env.RESEND_API_KEY) return { status: "not_configured" };
+  const contactUrl = new URL("/contact", env.CLIENT_ORIGIN).toString();
+  const safeName = escapeHtml(input.fullName);
+
+  return sendEmail({
+    email: input.email,
+    subject: "Your Workcraft Consult password was changed",
+    text: `Hello ${input.fullName},\n\nThe password for your account was just changed. If this was not you, please contact us straight away:\n${contactUrl}`,
+    html: `<p>Hello ${safeName},</p><p>The password for your account was just changed. If this was not you, please <a href="${escapeHtml(contactUrl)}">contact us</a> straight away.</p>`,
+  });
+}
