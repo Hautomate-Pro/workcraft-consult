@@ -88,6 +88,16 @@ export const users = pgTable("users", {
   createdAt: createdAt(),
 });
 
+// One-time password reset links. Only the SHA-256 hash of the token is stored.
+export const passwordResetTokens = pgTable("password_reset_tokens", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
 export const accountInvitations = pgTable(
   "account_invitations",
   {

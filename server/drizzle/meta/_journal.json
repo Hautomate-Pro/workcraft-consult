@@ -127,6 +127,13 @@
       "when": 1797084679485,
       "tag": "0017_hesitant_shard",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797206115444,
+      "tag": "0018_aberrant_skrulls",
+      "breakpoints": true
     }
   ]
 }

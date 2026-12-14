@@ -62,3 +62,14 @@ export const registrationSchema = z.object({
     .max(200, "Password is too long.")
     .refine((value) => new TextEncoder().encode(value).length <= 72, "Password must not exceed 72 UTF-8 bytes."),
 });
+
+export const forgotPasswordSchema = z.object({ email });
+
+export const resetPasswordSchema = z.object({
+  token: z.string().regex(/^[a-f0-9]{64}$/i, "This reset link is invalid or has expired."),
+  password: z
+    .string({ required_error: "Password is required.", invalid_type_error: "Password is required." })
+    .min(12, "Password must be at least 12 characters.")
+    .max(200, "Password is too long.")
+    .refine((value) => new TextEncoder().encode(value).length <= 72, "Password must not exceed 72 UTF-8 bytes."),
+});
