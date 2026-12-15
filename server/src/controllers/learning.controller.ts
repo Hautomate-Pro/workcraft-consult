@@ -524,7 +524,9 @@ export async function downloadResource(
     const downloadUrl = await createCourseFileDownloadUrl(
       resource.storageKey,
       storageResourceType,
-      resource.fileName
+      resource.fileName,
+      // ?inline=1 lets the course player show the file in the page instead of saving it.
+      req.query.inline !== "1"
     );
     res.setHeader("Cache-Control", "no-store");
     res.redirect(302, downloadUrl);

@@ -85,7 +85,8 @@ export async function deleteCourseFile(
 export function createCourseFileDownloadUrl(
   publicId: string,
   resourceType: CloudinaryResourceType,
-  fileName: string
+  fileName: string,
+  attachment = true
 ) {
   const { sdk } = getCloudinary();
   const extension = fileName.slice(fileName.lastIndexOf(".") + 1);
@@ -96,6 +97,6 @@ export function createCourseFileDownloadUrl(
     resource_type: resourceType,
     type: "authenticated",
     expires_at: Math.floor(Date.now() / 1000) + 5 * 60,
-    attachment: true,
+    attachment,
   });
 }
