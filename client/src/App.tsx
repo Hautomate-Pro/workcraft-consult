@@ -6,6 +6,7 @@ import { AboutPage } from "./pages/AboutPage";
 import { AdminPage } from "./pages/AdminPage";
 import { ContactPage } from "./pages/ContactPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { CoursePlayerPage } from "./pages/CoursePlayerPage";
 import { FAQPage } from "./pages/FAQPage";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { HomePage } from "./pages/HomePage";
@@ -49,6 +50,14 @@ export default function App() {
           element={
             <RequireAuth>
               <DashboardPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/learn/:cohortId"
+          element={
+            <RequireAuth role="learner">
+              <CoursePlayerPage />
             </RequireAuth>
           }
         />

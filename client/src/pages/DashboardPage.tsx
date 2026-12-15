@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { Button } from "../components/Button";
 import { Container } from "../components/Container";
 import { PageHero } from "../components/PageHero";
@@ -153,6 +154,29 @@ export function DashboardPage() {
                             <p className="mt-1 text-xs text-muted">Project group: {course.projectGroupName}</p>
                           )}
                           <p className="mt-2 text-xs capitalize text-muted">{course.cohortStatus}</p>
+                          {!isInstructor && course.cohortId && course.membershipRole === "learner" && (() => {
+                            const lessons = (workspace?.resources ?? []).filter(
+                              (resource) => resource.cohortId === course.cohortId
+                            );
+                            const done = lessons.filter((resource) => completedResourceIds.has(resource.id)).length;
+                            const percent = lessons.length ? Math.round((done / lessons.length) * 100) : 0;
+                            return (
+                              <div className="mt-4">
+                                <div className="h-2 overflow-hidden rounded-full bg-line" aria-hidden="true">
+                                  <div className="h-full rounded-full bg-brand" style={{ width: `${percent}%` }} />
+                                </div>
+                                <p className="mt-1 text-xs text-muted">
+                                  {percent}% complete · {done}/{lessons.length} lessons
+                                </p>
+                                <Link
+                                  to={`/learn/${course.cohortId}`}
+                                  className="mt-3 inline-flex min-h-10 items-center rounded-lg bg-brand px-4 py-2 text-sm font-bold text-brand-fg transition hover:brightness-105"
+                                >
+                                  {done > 0 ? "Resume course" : "Start course"}
+                                </Link>
+                              </div>
+                            );
+                          })()}
                         </li>
                       ))}
                     </ul>
