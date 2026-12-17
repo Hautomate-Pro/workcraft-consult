@@ -3,6 +3,7 @@ import {
   createResource,
   createResourceUpload,
   createResourceVersion,
+  reorderResources,
   downloadResource,
   postClassSession,
   patchClassSessionAttendance,
@@ -57,6 +58,13 @@ router.post("/resources", (req, res, next) => {
   }
   next();
 }, createResource);
+router.put("/resources/order", (req, res, next) => {
+  if (res.locals.user?.role !== "admin" && res.locals.user?.role !== "instructor") {
+    res.status(403).json({ error: "You do not have access to this." });
+    return;
+  }
+  next();
+}, reorderResources);
 router.post("/resources/:id/versions", (req, res, next) => {
   if (res.locals.user?.role !== "admin" && res.locals.user?.role !== "instructor") {
     res.status(403).json({ error: "You do not have access to this." });

@@ -134,6 +134,13 @@
       "when": 1797206115444,
       "tag": "0018_aberrant_skrulls",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797538928497,
+      "tag": "0019_broken_madelyne_pryor",
+      "breakpoints": true
     }
   ]
 }

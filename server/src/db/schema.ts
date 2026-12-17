@@ -351,6 +351,8 @@ export const learningResources = pgTable(
     sizeBytes: integer("size_bytes"),
     uploadSessionId: uuid("upload_session_id"),
     required: boolean("required").notNull().default(false),
+    // Lesson position inside the cohort. All versions of one resource share the same value.
+    sortOrder: integer("sort_order").notNull().default(0),
     releaseAt: timestamp("release_at", { withTimezone: true }).notNull().defaultNow(),
     published: boolean("published").notNull().default(false),
     changeNote: text("change_note"),
