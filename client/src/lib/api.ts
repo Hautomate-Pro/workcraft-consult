@@ -96,6 +96,7 @@ export type LearningWorkspace = {
     fileName: string | null;
     sizeBytes: number | null;
     required: boolean;
+    sortOrder: number;
     releaseAt: string;
     published: boolean;
     changeNote: string | null;
@@ -1058,3 +1059,6 @@ export const requestPasswordReset = (email: string) =>
   expectOk(postJson("/api/auth/forgot-password", { email }));
 export const resetPassword = (token: string, password: string) =>
   expectOk(postJson("/api/auth/reset-password", { token, password }));
+
+export const reorderLearningResources = (payload: { classGroupId: string; resourceKeys: string[] }) =>
+  request("/api/learning/resources/order", { method: "PUT", body: JSON.stringify(payload) });

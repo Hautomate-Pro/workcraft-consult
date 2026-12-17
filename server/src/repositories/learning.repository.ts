@@ -451,7 +451,14 @@ export async function getLearningWorkspace(
 
   return {
     courses: activeMemberships,
-    resources: [...latestResources.values()].map(({ storageKey, ...resource }) => resource),
+    resources: [...latestResources.values()]
+      .sort(
+        (a, b) =>
+          a.sortOrder - b.sortOrder ||
+          a.createdAt.getTime() - b.createdAt.getTime() ||
+          a.title.localeCompare(b.title)
+      )
+      .map(({ storageKey, ...resource }) => resource),
     resourceProgress: resourceProgressRows,
     classSessions: classSessionRows,
     sessionAttendance: sessionAttendanceRows,
@@ -1295,9 +1302,14 @@ export async function createLearningResource(
   input: Omit<typeof learningResources.$inferInsert, "id" | "resourceKey" | "version">,
   resourceKey: string
 ) {
+  // New lessons go to the end of the cohort's lesson order.
+  const [last] = await getDb()
+    .select({ max: sql<number>`coalesce(max(${learningResources.sortOrder}), 0)` })
+    .from(learningResources)
+    .where(eq(learningResources.cohortId, input.cohortId));
   const [resource] = await getDb()
     .insert(learningResources)
-    .values({ ...input, resourceKey, version: 1 })
+    .values({ ...input, resourceKey, version: 1, sortOrder: Number(last?.max ?? 0) + 10 })
     .returning();
   await getDb().insert(auditEvents).values({
     actorId: input.authorId,
@@ -1348,6 +1360,7 @@ export async function createLearningResourceVersion(
       sizeBytes: asset.sizeBytes ?? null,
       uploadSessionId: asset.uploadSessionId ?? null,
       required: previous.required,
+      sortOrder: previous.sortOrder,
       releaseAt: previous.releaseAt,
       published: previous.published,
       changeNote: changeNote ?? null,
@@ -1411,4 +1424,62 @@ export async function getLearningAnnouncementRecipients(
     .where(and(...conditions))
     .orderBy(asc(users.id));
   return rows;
+}
+
+/**
+ * Saves a new lesson order for one class group. The group's existing position numbers are
+ * reused (re-assigned in the new order), so lessons keep their place relative to cohort-wide
+ * resources. The list must contain exactly the group's resources.
+ */
+export async function reorderClassGroupResources(input: {
+  classGroupId: string;
+  resourceKeys: string[];
+  actorId: string;
+}): Promise<{ ok: true } | { ok: false; reason: "mismatch" }> {
+  const db = getDb();
+  const rows = await db
+    .select({
+      resourceKey: learningResources.resourceKey,
+      sortOrder: learningResources.sortOrder,
+      createdAt: learningResources.createdAt,
+    })
+    .from(learningResources)
+    .where(eq(learningResources.classGroupId, input.classGroupId));
+  const current = new Map<string, number>();
+  for (const row of rows) {
+    const existing = current.get(row.resourceKey);
+    current.set(row.resourceKey, existing === undefined ? row.sortOrder : Math.max(existing, row.sortOrder));
+  }
+  const unique = new Set(input.resourceKeys);
+  if (
+    unique.size !== input.resourceKeys.length ||
+    unique.size !== current.size ||
+    input.resourceKeys.some((key) => !current.has(key))
+  ) {
+    return { ok: false, reason: "mismatch" };
+  }
+  if (input.resourceKeys.length === 0) return { ok: true };
+
+  const slots = [...current.values()].sort((a, b) => a - b);
+  for (let i = 1; i < slots.length; i += 1) if (slots[i] <= slots[i - 1]) slots[i] = slots[i - 1] + 1;
+
+  const cases = input.resourceKeys.map(
+    (key, index) => sql`when ${learningResources.resourceKey} = ${key}::uuid then ${slots[index]}::int`
+  );
+  await db
+    .update(learningResources)
+    .set({ sortOrder: sql`case ${sql.join(cases, sql` `)} end` })
+    .where(
+      and(
+        eq(learningResources.classGroupId, input.classGroupId),
+        inArray(learningResources.resourceKey, input.resourceKeys)
+      )
+    );
+  await db.insert(auditEvents).values({
+    actorId: input.actorId,
+    action: "learning_resource.reordered",
+    entityType: "class_group",
+    entityId: input.classGroupId,
+  });
+  return { ok: true };
 }

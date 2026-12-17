@@ -79,12 +79,17 @@ export function CoursePlayerPage() {
     [workspace, user?.id]
   );
 
-  // Lessons are ordered by when the instructor added them; modules by their earliest lesson.
+  // Lessons follow the order the instructor set; a module sits where its first lesson is.
   const modules: Module[] = useMemo(() => {
     const now = Date.now();
     const lessons = (workspace?.resources ?? [])
       .filter((r) => r.cohortId === cohortId && r.published && new Date(r.releaseAt).getTime() <= now)
-      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() || collator.compare(a.title, b.title));
+      .sort(
+        (a, b) =>
+          a.sortOrder - b.sortOrder ||
+          new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() ||
+          collator.compare(a.title, b.title)
+      );
     const map = new Map<string, Lesson[]>();
     for (const lesson of lessons) map.set(lesson.module, [...(map.get(lesson.module) ?? []), lesson]);
     return [...map.entries()].map(([name, items]) => ({ name, lessons: items }));

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { LessonOrderPanel } from "../components/LessonOrderPanel";
 import { Link } from "react-router-dom";
 import { Container } from "../components/Container";
 import { PageHero } from "../components/PageHero";
@@ -523,6 +524,12 @@ export function InstructorResourcesPage() {
                     <button disabled={saving || !workspace?.resources.length} className="min-h-10 rounded-lg border border-line bg-surface-2 px-4 py-2 text-sm font-bold text-fg disabled:opacity-60">{saving ? "Saving…" : "Save new version"}</button>
                   </form>
                 </section>
+
+                <LessonOrderPanel
+                  resources={workspace?.resources ?? []}
+                  groups={assignedGroups}
+                  onSaved={loadWorkspace}
+                />
 
                 <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
                   <h2 className="font-display text-lg font-bold text-fg">Assigned resources</h2>

@@ -32,6 +32,7 @@ import {
   instructorCanReviewProjectGroup,
   instructorCanAccessProjectGroup,
   instructorCanManageClassGroup,
+  reorderClassGroupResources,
   learnerCanSubmitProject,
   getProjectMilestone,
   updateProjectMilestoneProgress,
@@ -1352,6 +1353,37 @@ export async function getPublicLearnerPortfolio(
       return;
     }
     res.json({ portfolio });
+  } catch (error) {
+    next(error);
+  }
+}
+
+const reorderBody = z.object({
+  classGroupId: z.string().uuid(),
+  resourceKeys: z.array(z.string().uuid()).max(500),
+});
+
+export async function reorderResources(req: Request, res: Response, next: NextFunction) {
+  const parsed = reorderBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Please check the lesson order and try again." });
+    return;
+  }
+  try {
+    const actor = res.locals.user;
+    if (
+      actor.role === "instructor" &&
+      !(await instructorCanManageClassGroup(actor.id, parsed.data.classGroupId))
+    ) {
+      res.status(403).json({ error: "You can only manage resources for assigned class groups." });
+      return;
+    }
+    const result = await reorderClassGroupResources({ ...parsed.data, actorId: actor.id });
+    if (!result.ok) {
+      res.status(409).json({ error: "The lesson list changed. Refresh the page and try again." });
+      return;
+    }
+    res.json({ ok: true });
   } catch (error) {
     next(error);
   }
