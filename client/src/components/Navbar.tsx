@@ -1,10 +1,11 @@
 import { Menu, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { navLinks, siteContent } from "../content";
 import { useAuth } from "../lib/auth";
 import { Button } from "./Button";
 import { Container } from "./Container";
+import { NotificationBell } from "./NotificationBell";
 import { ThemeToggle } from "./ThemeToggle";
 
 const instructorWorkspaceLinks = [
@@ -15,7 +16,20 @@ const instructorWorkspaceLinks = [
   { to: "/gradebook", label: "Gradebook" },
 ];
 
+function useIsDesktop() {
+  const query = "(min-width: 1024px)";
+  const [matches, setMatches] = useState(() => (typeof window === "undefined" ? true : window.matchMedia(query).matches));
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const onChange = () => setMatches(media.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+  return matches;
+}
+
 export function Navbar() {
+  const isDesktop = useIsDesktop();
   const [menuOpen, setMenuOpen] = useState(false);
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
@@ -57,6 +71,7 @@ export function Navbar() {
 
         <div className="hidden shrink-0 items-center gap-2 lg:flex">
           <ThemeToggle />
+          {user && isDesktop && <NotificationBell />}
           {user ? (
             <>
               {user.role !== "instructor" && (
@@ -84,6 +99,7 @@ export function Navbar() {
 
         <div className="flex items-center gap-1 lg:hidden">
           <ThemeToggle />
+          {user && !isDesktop && <NotificationBell />}
           <button
             type="button"
             aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}

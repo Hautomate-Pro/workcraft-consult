@@ -1160,3 +1160,23 @@ export async function fetchGradebook(): Promise<GradebookEntry[]> {
   const result = await request("/api/assessments/gradebook");
   return Array.isArray(result.entries) ? (result.entries as GradebookEntry[]) : [];
 }
+
+export type AppNotification = {
+  id: string;
+  type: string;
+  title: string;
+  body: string | null;
+  link: string | null;
+  readAt: string | null;
+  createdAt: string;
+};
+
+export async function fetchNotifications(): Promise<{ notifications: AppNotification[]; unreadCount: number }> {
+  const result = await request("/api/notifications");
+  return {
+    notifications: Array.isArray(result.notifications) ? (result.notifications as AppNotification[]) : [],
+    unreadCount: typeof result.unreadCount === "number" ? result.unreadCount : 0,
+  };
+}
+export const markNotificationRead = (id: string) => request(`/api/notifications/${id}/read`, { method: "POST" });
+export const markAllNotificationsRead = () => request("/api/notifications/read-all", { method: "POST" });

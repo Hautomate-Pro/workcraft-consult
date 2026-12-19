@@ -14,6 +14,8 @@ import {
   updateRubric,
 } from "../repositories/assessment.repository";
 import { instructorCanReviewProjectGroup, reviewGroupDeliverable } from "../repositories/learning.repository";
+import { getProjectGroupParticipants } from "../repositories/notification.repository";
+import { notifyUsers } from "../services/notification.service";
 
 const criterion = z.object({
   title: z.string().trim().min(2).max(200),
@@ -270,6 +272,15 @@ export async function saveDeliverableAssessment(req: Request, res: Response, nex
       res.status(409).json({ error: "This accepted deliverable can no longer be changed." });
       return;
     }
+    const participants = await getProjectGroupParticipants(deliverable.projectGroupId);
+    await notifyUsers(participants.learnerIds, {
+      type: "deliverable_reviewed",
+      title: deliverable.status === "accepted" ? "Deliverable scored and accepted" : "Deliverable scored: changes requested",
+      body: `${participants.groupName} · ${deliverable.title} · ${assessment.totalPoints}/${assessment.maxPoints}`,
+      link: "/gradebook",
+      refKey: deliverable.id,
+      refresh: true,
+    });
     res.json({ assessment, deliverable });
   } catch (error) {
     next(error);
