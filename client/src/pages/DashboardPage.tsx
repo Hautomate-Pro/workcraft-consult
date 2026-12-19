@@ -124,6 +124,11 @@ export function DashboardPage() {
       />
       <section className="bg-bg py-14 sm:py-16">
         <Container className="max-w-5xl">
+          <div className="mb-6 flex justify-end">
+            <Link to="/gradebook" className="text-sm font-semibold text-accent underline-offset-4 hover:underline">
+              {isInstructor ? "Open gradebook" : "View my results"} →
+            </Link>
+          </div>
           {error && (
             <p role="alert" className="mb-6 rounded-lg border border-bad/30 bg-surface p-3 text-sm text-bad">
               {error}

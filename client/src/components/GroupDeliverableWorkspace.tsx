@@ -1,5 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { RubricReviewForm } from "./RubricReviewForm";
 import {
+  fetchDeliverableAssessment,
+  type DeliverableAssessment,
   reviewGroupDeliverable,
   submitGroupDeliverable,
   type GroupDeliverable,
@@ -188,6 +191,17 @@ export function GroupDeliverableReviewCard({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const locked = deliverable.status === "accepted";
+  const [context, setContext] = useState<DeliverableAssessment | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchDeliverableAssessment(deliverable.id)
+      .then((result) => active && setContext(result))
+      .catch(() => active && setContext(null));
+    return () => {
+      active = false;
+    };
+  }, [deliverable.id, deliverable.version, deliverable.status]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -237,6 +251,14 @@ export function GroupDeliverableReviewCard({
       <VersionHistory versions={versions} />
       {locked ? (
         <p className="mt-4 border-t border-line pt-4 text-sm text-muted">This deliverable has been accepted.</p>
+      ) : context?.rubric ? (
+        <RubricReviewForm
+          key={`${deliverable.id}-${deliverable.version}-${context.assessment?.id ?? "new"}`}
+          deliverableId={deliverable.id}
+          context={context}
+          initialStatus={deliverable.status === "submitted" ? "" : deliverable.status}
+          onSaved={onReviewed}
+        />
       ) : (
         <form onSubmit={handleSubmit} className="mt-4 grid gap-3 border-t border-line pt-4">
           <label className="grid gap-1 text-sm font-semibold text-fg">

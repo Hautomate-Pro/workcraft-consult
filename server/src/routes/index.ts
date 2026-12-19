@@ -1,5 +1,6 @@
 import { Router } from "express";
 import adminRoutes from "./admin.routes";
+import assessmentRoutes from "./assessment.routes";
 import authRoutes from "./auth.routes";
 import contactRoutes from "./contact.routes";
 import healthRoutes from "./health.routes";
@@ -17,5 +18,6 @@ router.use("/auth", authRoutes);
 router.use("/payments", paymentRoutes);
 router.use("/admin", adminRoutes);
 router.use("/learning", learningRoutes);
+router.use("/assessments", assessmentRoutes);
 
 export default router;

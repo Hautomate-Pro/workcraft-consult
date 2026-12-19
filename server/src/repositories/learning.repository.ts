@@ -577,6 +577,7 @@ export async function getProjectGroupRecipients(projectGroupId: string) {
 }
 
 export async function createProjectMilestone(input: {
+  rubricId?: string | null;
   projectGroupId: string;
   title: string;
   description: string | null;
