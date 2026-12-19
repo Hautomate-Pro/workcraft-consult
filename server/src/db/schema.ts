@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  index,
   jsonb,
   pgEnum,
   pgTable,
@@ -538,3 +539,29 @@ export const assessmentLearnerFeedback = pgTable(
   },
   (t) => [uniqueIndex("assessment_learner_feedback_unique").on(t.assessmentId, t.learnerId)]
 );
+
+// In-app notifications. (user, type, ref_key) is unique so the same event never notifies twice.
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").notNull(),
+    type: text("type").notNull(),
+    title: text("title").notNull(),
+    body: text("body"),
+    link: text("link"),
+    refKey: text("ref_key").notNull().default(""),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("notifications_dedupe").on(t.userId, t.type, t.refKey),
+    index("notifications_user_idx").on(t.userId, t.createdAt),
+  ]
+);
+
+// Throttle for scheduled work that runs lazily (one row per job).
+export const jobRuns = pgTable("job_runs", {
+  name: text("name").primaryKey(),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }).notNull().defaultNow(),
+});

@@ -57,6 +57,8 @@ import {
   sendLearningAnnouncementEmails,
   sendProjectGroupMessageEmails,
 } from "../services/email.service";
+import { getProjectGroupParticipants } from "../repositories/notification.repository";
+import { notifyUsers, snippet } from "../services/notification.service";
 
 const resourceBody = z.object({
   cohortId: z.string().uuid(),
@@ -859,6 +861,16 @@ export async function createAnnouncement(req: Request, res: Response, next: Next
       authorId: actor.id,
     });
 
+    const announcementRecipients = recipients.filter((recipient) => recipient.userId !== actor.id);
+    await notifyUsers(
+      announcementRecipients.filter((r) => mentionedUserIds.includes(r.userId)).map((r) => r.userId),
+      { type: "mention", title: `You were mentioned: ${announcement.title}`, body: snippet(announcement.body), link: "/dashboard", refKey: announcement.id }
+    );
+    await notifyUsers(
+      announcementRecipients.filter((r) => !mentionedUserIds.includes(r.userId)).map((r) => r.userId),
+      { type: "announcement", title: announcement.title, body: snippet(announcement.body), link: "/dashboard", refKey: announcement.id }
+    );
+
     let notificationStatus: "sent" | "not_configured" | "failed" | "no_recipients";
     const recipientCount = recipients.length;
     const mentionedCount = mentionedUserIds.length;
@@ -993,6 +1005,14 @@ export async function createGroupDeliverable(
       });
       return;
     }
+    const participants = await getProjectGroupParticipants(projectGroupId);
+    await notifyUsers(participants.staffIds, {
+      type: "deliverable_submitted",
+      title: `Deliverable submitted: ${deliverable.title}`,
+      body: `${participants.groupName} · ${milestone.title}`,
+      link: "/instructor/projects",
+      refKey: `${deliverable.id}:${deliverable.version}`,
+    });
     res.status(201).json({ deliverable });
   } catch (error) {
     next(error);
@@ -1081,6 +1101,15 @@ export async function postProjectGroupMessage(
       (recipient) =>
         recipient.userId !== actor.id ||
         parsed.data.mentionedUserIds.includes(actor.id)
+    );
+    const mentionedIds = new Set(parsed.data.mentionedUserIds);
+    await notifyUsers(
+      notificationRecipients.filter((r) => mentionedIds.has(r.userId)).map((r) => r.userId),
+      { type: "mention", title: `${actor.fullName} mentioned you`, body: snippet(message.body), link: "/dashboard", refKey: message.id }
+    );
+    await notifyUsers(
+      notificationRecipients.filter((r) => !mentionedIds.has(r.userId)).map((r) => r.userId),
+      { type: "group_message", title: "New message in your project group", body: `${actor.fullName}: ${snippet(message.body, 120)}`, link: "/dashboard", refKey: projectGroupId.data, refresh: true }
     );
     let notificationStatus: "sent" | "not_configured" | "failed" | "no_recipients";
     try {
@@ -1215,6 +1244,15 @@ export async function reviewGroupDeliverableController(
       res.status(409).json({ error: "This accepted deliverable can no longer be changed." });
       return;
     }
+    const participants = await getProjectGroupParticipants(reviewed.projectGroupId);
+    await notifyUsers(participants.learnerIds, {
+      type: "deliverable_reviewed",
+      title: reviewed.status === "accepted" ? "Deliverable accepted" : "Changes requested on your deliverable",
+      body: `${participants.groupName} · ${reviewed.title}`,
+      link: "/dashboard",
+      refKey: reviewed.id,
+      refresh: true,
+    });
     res.json({ deliverable: reviewed });
   } catch (error) {
     next(error);
@@ -1266,6 +1304,14 @@ export async function createMilestone(
       description: fields.description ?? null,
       dueAt: dueAt ? new Date(dueAt) : null,
       createdBy: res.locals.user.id,
+    });
+    const participants = await getProjectGroupParticipants(projectGroupId);
+    await notifyUsers(participants.learnerIds, {
+      type: "milestone_created",
+      title: `New milestone: ${milestone.title}`,
+      body: milestone.dueAt ? `${participants.groupName} · due ${milestone.dueAt.toUTCString()}` : participants.groupName,
+      link: "/dashboard",
+      refKey: milestone.id,
     });
     res.status(201).json({ milestone });
   } catch (error) {

@@ -148,6 +148,13 @@
       "when": 1797540649621,
       "tag": "0020_magical_dragon_lord",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797701751780,
+      "tag": "0021_fast_morph",
+      "breakpoints": true
     }
   ]
 }

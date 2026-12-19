@@ -358,3 +358,32 @@ export async function sendPasswordChangedEmail(input: {
     html: `<p>Hello ${safeName},</p><p>The password for your account was just changed. If this was not you, please <a href="${escapeHtml(contactUrl)}">contact us</a> straight away.</p>`,
   });
 }
+
+export async function sendDeadlineReminderEmail(input: {
+  email: string;
+  fullName: string;
+  milestoneTitle: string;
+  projectGroupName: string;
+  dueAt: Date;
+}): Promise<EmailDeliveryResult> {
+  if (!env.RESEND_API_KEY) return { status: "not_configured" };
+  const portalUrl = new URL("/dashboard", env.CLIENT_ORIGIN).toString();
+  const due = input.dueAt.toUTCString();
+  const subject = `Deadline coming up: ${input.milestoneTitle}`.slice(0, 200);
+  return sendEmail({
+    email: input.email,
+    subject,
+    text: [
+      `Hello ${input.fullName},`,
+      "",
+      `The milestone "${input.milestoneTitle}" for ${input.projectGroupName} is due on ${due}.`,
+      "",
+      `Open your workspace: ${portalUrl}`,
+    ].join("\n"),
+    html: [
+      `<p>Hello ${escapeHtml(input.fullName)},</p>`,
+      `<p>The milestone <strong>${escapeHtml(input.milestoneTitle)}</strong> for ${escapeHtml(input.projectGroupName)} is due on ${escapeHtml(due)}.</p>`,
+      `<p><a href="${escapeHtml(portalUrl)}">Open your workspace</a></p>`,
+    ].join(""),
+  });
+}
