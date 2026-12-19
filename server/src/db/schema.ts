@@ -236,6 +236,8 @@ export const projectMilestones = pgTable("project_milestones", {
   title: text("title").notNull(),
   description: text("description"),
   dueAt: timestamp("due_at", { withTimezone: true }),
+  // Optional rubric used to score this milestone's group deliverables.
+  rubricId: uuid("rubric_id"),
   createdBy: uuid("created_by").notNull(),
   createdAt: createdAt(),
 });
@@ -479,3 +481,60 @@ export type InterestRegistration = typeof interestRegistrations.$inferSelect;
 export type NewInterestRegistration = typeof interestRegistrations.$inferInsert;
 export type ContactMessage = typeof contactMessages.$inferSelect;
 export type NewContactMessage = typeof contactMessages.$inferInsert;
+// Rubrics belong to a course (programme) and are reused by its cohorts.
+export const rubrics = pgTable("rubrics", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  courseId: uuid("course_id").notNull(),
+  name: text("name").notNull(),
+  description: text("description"),
+  createdBy: uuid("created_by").notNull(),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+export const rubricCriteria = pgTable("rubric_criteria", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  rubricId: uuid("rubric_id").notNull(),
+  title: text("title").notNull(),
+  description: text("description"),
+  maxPoints: integer("max_points").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+// One current assessment per group deliverable; saving again replaces it (the change is audited).
+export const assessments = pgTable("assessments", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  deliverableId: uuid("deliverable_id").notNull().unique(),
+  rubricId: uuid("rubric_id").notNull(),
+  reviewerId: uuid("reviewer_id").notNull(),
+  deliverableVersion: integer("deliverable_version").notNull(),
+  totalPoints: integer("total_points").notNull(),
+  maxPoints: integer("max_points").notNull(),
+  groupFeedback: text("group_feedback"),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const assessmentScores = pgTable(
+  "assessment_scores",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    assessmentId: uuid("assessment_id").notNull(),
+    criterionId: uuid("criterion_id").notNull(),
+    points: integer("points").notNull(),
+    comment: text("comment"),
+  },
+  (t) => [uniqueIndex("assessment_scores_unique").on(t.assessmentId, t.criterionId)]
+);
+
+// Private feedback for one learner. Only that learner and staff can read it.
+export const assessmentLearnerFeedback = pgTable(
+  "assessment_learner_feedback",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    assessmentId: uuid("assessment_id").notNull(),
+    learnerId: uuid("learner_id").notNull(),
+    message: text("message").notNull(),
+  },
+  (t) => [uniqueIndex("assessment_learner_feedback_unique").on(t.assessmentId, t.learnerId)]
+);

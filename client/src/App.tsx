@@ -8,6 +8,7 @@ import { ContactPage } from "./pages/ContactPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { CoursePlayerPage } from "./pages/CoursePlayerPage";
 import { FAQPage } from "./pages/FAQPage";
+import { GradebookPage } from "./pages/GradebookPage";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { HomePage } from "./pages/HomePage";
 import { InstructorResourcesPage } from "./pages/InstructorResourcesPage";
@@ -50,6 +51,14 @@ export default function App() {
           element={
             <RequireAuth>
               <DashboardPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/gradebook"
+          element={
+            <RequireAuth>
+              <GradebookPage />
             </RequireAuth>
           }
         />

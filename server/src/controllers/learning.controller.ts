@@ -1,3 +1,4 @@
+import { courseIdForProjectGroup, getRubric } from "../repositories/assessment.repository";
 import type { NextFunction, Request, Response } from "express";
 import { z } from "zod";
 import { getDb, classGroups, cohorts } from "../db";
@@ -246,6 +247,7 @@ const milestoneBody = z.object({
   title: z.string().trim().min(2).max(200),
   description: z.string().trim().max(2000).optional(),
   dueAt: z.string().datetime().optional().nullable(),
+  rubricId: z.string().uuid().optional().nullable(),
 });
 
 const milestoneProgressBody = z.object({
@@ -1234,7 +1236,7 @@ export async function createMilestone(
     return;
   }
   try {
-    const { projectGroupId, dueAt, ...fields } = parsed.data;
+    const { projectGroupId, dueAt, rubricId, ...fields } = parsed.data;
     if (
       !(await instructorCanReviewProjectGroup(
         res.locals.user.id,
@@ -1246,8 +1248,20 @@ export async function createMilestone(
       });
       return;
     }
+    if (rubricId) {
+      const rubric = await getRubric(rubricId);
+      if (
+        !rubric ||
+        rubric.archivedAt ||
+        rubric.courseId !== (await courseIdForProjectGroup(projectGroupId))
+      ) {
+        res.status(400).json({ error: "Choose a rubric from this project's course." });
+        return;
+      }
+    }
     const milestone = await createProjectMilestone({
       projectGroupId,
+      rubricId: rubricId ?? null,
       title: fields.title,
       description: fields.description ?? null,
       dueAt: dueAt ? new Date(dueAt) : null,

@@ -1,3 +1,4 @@
+import { RubricsPanel } from "../components/RubricsPanel";
 import { Copy, Download, Mail, Search } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Container } from "../components/Container";
@@ -30,7 +31,7 @@ import {
 } from "../lib/api";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
-type Tab = "signups" | "messages" | "users" | "invitations" | "learning";
+type Tab = "signups" | "messages" | "users" | "invitations" | "learning" | "rubrics";
 type NextCohortStatus = Exclude<LearningSetup["cohorts"][number]["status"], "draft">;
 
 const nextCohortStatus: Partial<Record<LearningSetup["cohorts"][number]["status"], NextCohortStatus>> = {
@@ -442,6 +443,9 @@ export function AdminPage() {
             <button type="button" aria-pressed={tab === "learning"} onClick={() => setTab("learning")} className={tabClass(tab === "learning")}>
               Cohorts & groups
             </button>
+            <button type="button" aria-pressed={tab === "rubrics"} onClick={() => setTab("rubrics")} className={tabClass(tab === "rubrics")}>
+              Rubrics
+            </button>
           </div>
 
           {error && (
@@ -697,6 +701,8 @@ export function AdminPage() {
                 </table>
               )}
             </div>
+          ) : tab === "rubrics" ? (
+            <RubricsPanel />
           ) : tab === "invitations" ? (
             <AdminInvitationsPanel />
           ) : (

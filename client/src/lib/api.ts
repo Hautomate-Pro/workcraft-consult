@@ -961,6 +961,7 @@ export const reviewGroupDeliverable = (
   });
 
 export const createProjectMilestone = (payload: {
+  rubricId?: string;
   projectGroupId: string;
   title: string;
   description?: string;
@@ -1062,3 +1063,100 @@ export const resetPassword = (token: string, password: string) =>
 
 export const reorderLearningResources = (payload: { classGroupId: string; resourceKeys: string[] }) =>
   request("/api/learning/resources/order", { method: "PUT", body: JSON.stringify(payload) });
+
+export type RubricCriterion = {
+  id: string;
+  rubricId: string;
+  title: string;
+  description: string | null;
+  maxPoints: number;
+  sortOrder: number;
+};
+
+export type Rubric = {
+  id: string;
+  courseId: string;
+  courseTitle?: string;
+  name: string;
+  description: string | null;
+  archivedAt: string | null;
+  createdAt: string;
+  criteria: RubricCriterion[];
+};
+
+export type DeliverableAssessment = {
+  rubric: Rubric | null;
+  assessment: null | {
+    id: string;
+    totalPoints: number;
+    maxPoints: number;
+    groupFeedback: string | null;
+    scores: Array<{ criterionId: string; points: number; comment: string | null }>;
+    learnerFeedback: Array<{ learnerId: string; message: string }>;
+  };
+  learners: Array<{ userId: string; fullName: string }>;
+};
+
+export type GradebookEntry = {
+  assessmentId: string;
+  deliverableId: string;
+  projectGroupId: string;
+  projectGroupName: string;
+  cohortName: string;
+  courseTitle: string;
+  milestoneTitle: string;
+  deliverableTitle: string;
+  status: GroupDeliverableStatus;
+  version: number;
+  totalPoints: number;
+  maxPoints: number;
+  groupFeedback: string | null;
+  rubricName: string;
+  updatedAt: string;
+  criteria: Array<{
+    criterionId: string;
+    title: string;
+    description: string | null;
+    maxPoints: number;
+    points: number;
+    comment: string | null;
+  }>;
+  learnerFeedback: Array<{ learnerId: string; learnerName: string; message: string }>;
+};
+
+export async function fetchRubrics(params: { projectGroupId?: string; includeArchived?: boolean }): Promise<Rubric[]> {
+  const query = new URLSearchParams();
+  if (params.projectGroupId) query.set("projectGroupId", params.projectGroupId);
+  if (params.includeArchived) query.set("includeArchived", "1");
+  const result = await request(`/api/assessments/rubrics?${query.toString()}`);
+  return Array.isArray(result.rubrics) ? (result.rubrics as Rubric[]) : [];
+}
+
+export const createRubric = (payload: {
+  courseId: string;
+  name: string;
+  description?: string;
+  criteria: Array<{ title: string; maxPoints: number }>;
+}) => request("/api/assessments/rubrics", { method: "POST", body: JSON.stringify(payload) });
+
+export const setRubricArchived = (id: string, archived: boolean) =>
+  request(`/api/assessments/rubrics/${id}/archive`, { method: "PATCH", body: JSON.stringify({ archived }) });
+
+export async function fetchDeliverableAssessment(id: string): Promise<DeliverableAssessment> {
+  return (await request(`/api/assessments/deliverables/${id}`)) as unknown as DeliverableAssessment;
+}
+
+export const saveDeliverableAssessment = (
+  id: string,
+  payload: {
+    status: "changes_requested" | "accepted";
+    scores: Array<{ criterionId: string; points: number; comment?: string }>;
+    groupFeedback?: string;
+    learnerFeedback: Array<{ learnerId: string; message: string }>;
+  }
+) => request(`/api/assessments/deliverables/${id}`, { method: "PUT", body: JSON.stringify(payload) });
+
+export async function fetchGradebook(): Promise<GradebookEntry[]> {
+  const result = await request("/api/assessments/gradebook");
+  return Array.isArray(result.entries) ? (result.entries as GradebookEntry[]) : [];
+}

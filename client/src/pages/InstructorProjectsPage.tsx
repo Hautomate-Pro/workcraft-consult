@@ -6,7 +6,9 @@ import { GroupDeliverableReviewCard } from "../components/GroupDeliverableWorksp
 import {
   fetchLearningWorkspace,
   createProjectMilestone,
+  fetchRubrics,
   reviewProjectWork,
+  type Rubric,
   type LearningWorkspace,
   type ProjectSubmission,
 } from "../lib/api";
@@ -27,6 +29,19 @@ export function InstructorProjectsPage() {
   const [milestoneDueAt, setMilestoneDueAt] = useState("");
   const [milestoneProjectGroupId, setMilestoneProjectGroupId] = useState("");
   const [milestoneSaving, setMilestoneSaving] = useState(false);
+  const [milestoneRubricId, setMilestoneRubricId] = useState("");
+  const [groupRubrics, setGroupRubrics] = useState<Rubric[]>([]);
+
+  useEffect(() => {
+    setMilestoneRubricId("");
+    if (!milestoneProjectGroupId) {
+      setGroupRubrics([]);
+      return;
+    }
+    fetchRubrics({ projectGroupId: milestoneProjectGroupId })
+      .then(setGroupRubrics)
+      .catch(() => setGroupRubrics([]));
+  }, [milestoneProjectGroupId]);
 
   async function reloadWorkspace() {
     setWorkspace(await fetchLearningWorkspace());
@@ -46,6 +61,7 @@ export function InstructorProjectsPage() {
         title: milestoneTitle,
         description: milestoneDescription || undefined,
         dueAt: milestoneDueAt ? new Date(milestoneDueAt).toISOString() : undefined,
+        rubricId: milestoneRubricId || undefined,
       });
       await reloadWorkspace();
       setMilestoneTitle("");
@@ -121,6 +137,23 @@ export function InstructorProjectsPage() {
                     Due date (optional)
                     <input type="datetime-local" value={milestoneDueAt} onChange={(event) => setMilestoneDueAt(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />
                   </label>
+                  {groupRubrics.length > 0 && (
+                    <label className="grid gap-1 text-sm font-semibold text-fg sm:col-span-2">
+                      Scoring rubric (optional)
+                      <select
+                        value={milestoneRubricId}
+                        onChange={(event) => setMilestoneRubricId(event.target.value)}
+                        className="rounded-lg border border-line bg-surface-2 px-3 py-2"
+                      >
+                        <option value="">No rubric (accept or request changes only)</option>
+                        {groupRubrics.map((rubric) => (
+                          <option key={rubric.id} value={rubric.id}>
+                            {rubric.name} · {rubric.criteria.reduce((sum, c) => sum + c.maxPoints, 0)} points
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   <label className="grid gap-1 text-sm font-semibold text-fg sm:col-span-2">
                     Description (optional)
                     <textarea maxLength={2000} rows={3} value={milestoneDescription} onChange={(event) => setMilestoneDescription(event.target.value)} className="rounded-lg border border-line bg-surface-2 px-3 py-2" />

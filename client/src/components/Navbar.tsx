@@ -12,6 +12,7 @@ const instructorWorkspaceLinks = [
   { to: "/instructor/resources", label: "Course resources" },
   { to: "/instructor/sessions", label: "Class sessions" },
   { to: "/instructor/projects", label: "Project work" },
+  { to: "/gradebook", label: "Gradebook" },
 ];
 
 export function Navbar() {
