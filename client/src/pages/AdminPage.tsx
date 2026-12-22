@@ -1,3 +1,5 @@
+import { AuditLogPanel } from "../components/AuditLogPanel";
+import { ManageCohortsPanel } from "../components/ManageCohortsPanel";
 import { RubricsPanel } from "../components/RubricsPanel";
 import { Copy, Download, Mail, Search } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
@@ -31,7 +33,7 @@ import {
 } from "../lib/api";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
-type Tab = "signups" | "messages" | "users" | "invitations" | "learning" | "rubrics";
+type Tab = "signups" | "messages" | "users" | "invitations" | "learning" | "manage" | "rubrics" | "audit";
 type NextCohortStatus = Exclude<LearningSetup["cohorts"][number]["status"], "draft">;
 
 const nextCohortStatus: Partial<Record<LearningSetup["cohorts"][number]["status"], NextCohortStatus>> = {
@@ -443,8 +445,14 @@ export function AdminPage() {
             <button type="button" aria-pressed={tab === "learning"} onClick={() => setTab("learning")} className={tabClass(tab === "learning")}>
               Cohorts & groups
             </button>
+            <button type="button" aria-pressed={tab === "manage"} onClick={() => setTab("manage")} className={tabClass(tab === "manage")}>
+              Manage cohorts
+            </button>
             <button type="button" aria-pressed={tab === "rubrics"} onClick={() => setTab("rubrics")} className={tabClass(tab === "rubrics")}>
               Rubrics
+            </button>
+            <button type="button" aria-pressed={tab === "audit"} onClick={() => setTab("audit")} className={tabClass(tab === "audit")}>
+              Audit log
             </button>
           </div>
 
@@ -701,6 +709,10 @@ export function AdminPage() {
                 </table>
               )}
             </div>
+          ) : tab === "manage" ? (
+            <ManageCohortsPanel />
+          ) : tab === "audit" ? (
+            <AuditLogPanel />
           ) : tab === "rubrics" ? (
             <RubricsPanel />
           ) : tab === "invitations" ? (

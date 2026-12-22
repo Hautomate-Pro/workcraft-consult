@@ -16,6 +16,14 @@ import {
   patchCohortPricing,
   patchCohortStatus,
   postCourse,
+  patchCourse,
+  patchCohort,
+  patchClassGroup,
+  patchProjectGroup,
+  removeClassGroup,
+  removeProjectGroup,
+  postMoveMembership,
+  getAuditEvents,
   postMembership,
   postProjectGroup,
   postInvitation,
@@ -39,6 +47,14 @@ router.patch("/invitations/:id/revoke", patchInvitationRevoke);
 router.get("/payments", getRegistrationPayments);
 router.get("/learning-setup", getLearningSetup);
 router.post("/courses", postCourse);
+router.patch("/courses/:id", patchCourse);
+router.patch("/cohorts/:id", patchCohort);
+router.patch("/class-groups/:id", patchClassGroup);
+router.delete("/class-groups/:id", removeClassGroup);
+router.patch("/project-groups/:id", patchProjectGroup);
+router.delete("/project-groups/:id", removeProjectGroup);
+router.post("/memberships/:id/move", postMoveMembership);
+router.get("/audit", getAuditEvents);
 router.post("/cohorts", postCohort);
 router.patch("/cohorts/:id/pricing", patchCohortPricing);
 router.patch("/cohorts/:id/status", patchCohortStatus);

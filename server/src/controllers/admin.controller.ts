@@ -3,7 +3,17 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { cohorts, courses, getDb } from "../db";
 import {
+  classGroupUsage,
   createClassGroup,
+  deleteClassGroup,
+  deleteProjectGroup,
+  listAuditEvents,
+  moveProjectMembership,
+  projectGroupUsage,
+  updateClassGroupName,
+  updateCohortDetails,
+  updateCourseDetails,
+  updateProjectGroupDetails,
   createCohort,
   createCourse,
   updateCohortPricing,
@@ -557,6 +567,189 @@ export async function patchInvitationRevoke(req: Request, res: Response, next: N
       return;
     }
     res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+}
+
+const courseUpdateBody = z.object({
+  title: z.string().trim().min(2).max(160),
+  description: z.string().trim().max(2000).optional(),
+});
+const cohortUpdateBody = z
+  .object({
+    name: z.string().trim().min(2).max(160),
+    startDate: z.string().datetime(),
+    endDate: z.string().datetime(),
+    timezone: z.string().trim().min(1).max(80),
+  })
+  .refine((value) => new Date(value.endDate) > new Date(value.startDate), "The end date must be after the start date.");
+const moveMembershipBody = z.object({
+  projectGroupId: z.string().uuid(),
+  reason: z.string().trim().min(3).max(1000),
+});
+
+export async function patchCourse(req: Request, res: Response, next: NextFunction) {
+  const id = idParam.safeParse(req.params.id);
+  const parsed = courseUpdateBody.safeParse(req.body);
+  if (!id.success || !parsed.success) {
+    res.status(400).json({ error: "Provide a valid course title." });
+    return;
+  }
+  try {
+    const ok = await updateCourseDetails(res.locals.user.id, id.data, {
+      title: parsed.data.title,
+      description: parsed.data.description || null,
+    });
+    if (!ok) {
+      res.status(404).json({ error: "Course not found." });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function patchCohort(req: Request, res: Response, next: NextFunction) {
+  const id = idParam.safeParse(req.params.id);
+  const parsed = cohortUpdateBody.safeParse(req.body);
+  if (!id.success || !parsed.success) {
+    res.status(400).json({ error: "Provide a cohort name, a timezone, and an end date after the start date." });
+    return;
+  }
+  try {
+    const ok = await updateCohortDetails(res.locals.user.id, id.data, {
+      name: parsed.data.name,
+      startDate: new Date(parsed.data.startDate),
+      endDate: new Date(parsed.data.endDate),
+      timezone: parsed.data.timezone,
+    });
+    if (!ok) {
+      res.status(404).json({ error: "Cohort not found." });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function patchClassGroup(req: Request, res: Response, next: NextFunction) {
+  const id = idParam.safeParse(req.params.id);
+  const parsed = groupBody.pick({ name: true }).safeParse(req.body);
+  if (!id.success || !parsed.success) {
+    res.status(400).json({ error: "Please provide a valid class group name." });
+    return;
+  }
+  try {
+    if (!(await updateClassGroupName(res.locals.user.id, id.data, parsed.data.name))) {
+      res.status(404).json({ error: "Class group not found." });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function patchProjectGroup(req: Request, res: Response, next: NextFunction) {
+  const id = idParam.safeParse(req.params.id);
+  const parsed = groupBody.safeParse(req.body);
+  if (!id.success || !parsed.success) {
+    res.status(400).json({ error: "Please provide valid project group details." });
+    return;
+  }
+  try {
+    if (
+      !(await updateProjectGroupDetails(res.locals.user.id, id.data, {
+        name: parsed.data.name,
+        brief: parsed.data.brief || null,
+      }))
+    ) {
+      res.status(404).json({ error: "Project group not found." });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function removeClassGroup(req: Request, res: Response, next: NextFunction) {
+  const id = idParam.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: "Invalid class group." });
+    return;
+  }
+  try {
+    const usage = await classGroupUsage(id.data);
+    if (usage.length > 0) {
+      res.status(409).json({ error: `This class group still has ${usage.join(", ")}. Remove those first, or rename the group instead.` });
+      return;
+    }
+    if (!(await deleteClassGroup(res.locals.user.id, id.data))) {
+      res.status(404).json({ error: "Class group not found." });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function removeProjectGroup(req: Request, res: Response, next: NextFunction) {
+  const id = idParam.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: "Invalid project group." });
+    return;
+  }
+  try {
+    const usage = await projectGroupUsage(id.data);
+    if (usage.length > 0) {
+      res.status(409).json({ error: `This project group still has ${usage.join(", ")}. Remove those first, or rename the group instead.` });
+      return;
+    }
+    if (!(await deleteProjectGroup(res.locals.user.id, id.data))) {
+      res.status(404).json({ error: "Project group not found." });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function postMoveMembership(req: Request, res: Response, next: NextFunction) {
+  const id = idParam.safeParse(req.params.id);
+  const parsed = moveMembershipBody.safeParse(req.body);
+  if (!id.success || !parsed.success) {
+    res.status(400).json({ error: "Choose a project group and give a reason." });
+    return;
+  }
+  try {
+    const result = await moveProjectMembership(res.locals.user.id, id.data, parsed.data.projectGroupId, parsed.data.reason);
+    if ("error" in result) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getAuditEvents(req: Request, res: Response, next: NextFunction) {
+  try {
+    const before = typeof req.query.before === "string" ? new Date(req.query.before) : undefined;
+    const limit = Math.min(Math.max(Number.parseInt(String(req.query.limit ?? "50"), 10) || 50, 1), 200);
+    const events = await listAuditEvents({
+      limit,
+      before: before && !Number.isNaN(before.getTime()) ? before : undefined,
+      entityType: typeof req.query.entityType === "string" && req.query.entityType ? req.query.entityType.slice(0, 60) : undefined,
+      actionPrefix: typeof req.query.action === "string" && req.query.action ? req.query.action.slice(0, 60) : undefined,
+    });
+    res.json({ events });
   } catch (error) {
     next(error);
   }
