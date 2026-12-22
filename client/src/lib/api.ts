@@ -1180,3 +1180,45 @@ export async function fetchNotifications(): Promise<{ notifications: AppNotifica
 }
 export const markNotificationRead = (id: string) => request(`/api/notifications/${id}/read`, { method: "POST" });
 export const markAllNotificationsRead = () => request("/api/notifications/read-all", { method: "POST" });
+
+export type AuditEvent = {
+  id: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  reason: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+  actorName: string | null;
+  actorEmail: string | null;
+};
+
+export async function fetchAuditEvents(params: {
+  before?: string;
+  entityType?: string;
+  action?: string;
+  limit?: number;
+}): Promise<AuditEvent[]> {
+  const query = new URLSearchParams();
+  if (params.before) query.set("before", params.before);
+  if (params.entityType) query.set("entityType", params.entityType);
+  if (params.action) query.set("action", params.action);
+  if (params.limit) query.set("limit", String(params.limit));
+  const result = await request(`/api/admin/audit?${query.toString()}`);
+  return Array.isArray(result.events) ? (result.events as AuditEvent[]) : [];
+}
+
+export const updateCourse = (id: string, payload: { title: string; description?: string }) =>
+  request(`/api/admin/courses/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
+export const updateCohortDetails = (
+  id: string,
+  payload: { name: string; startDate: string; endDate: string; timezone: string }
+) => request(`/api/admin/cohorts/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
+export const updateClassGroup = (id: string, name: string) =>
+  request(`/api/admin/class-groups/${id}`, { method: "PATCH", body: JSON.stringify({ name }) });
+export const updateProjectGroup = (id: string, payload: { name: string; brief?: string }) =>
+  request(`/api/admin/project-groups/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
+export const deleteClassGroup = (id: string) => request(`/api/admin/class-groups/${id}`, { method: "DELETE" });
+export const deleteProjectGroup = (id: string) => request(`/api/admin/project-groups/${id}`, { method: "DELETE" });
+export const moveMembership = (id: string, payload: { projectGroupId: string; reason: string }) =>
+  request(`/api/admin/memberships/${id}/move`, { method: "POST", body: JSON.stringify(payload) });
