@@ -16,6 +16,7 @@ import {
   patchCohortPricing,
   patchCohortStatus,
   postCourse,
+  postBulkInvitations,
   patchCourse,
   patchCohort,
   patchClassGroup,
@@ -43,6 +44,7 @@ router.patch("/users/:id/state", updateUserState);
 router.patch("/users/:id/role", updateUserRole);
 router.get("/invitations", getInvitations);
 router.post("/invitations", postInvitation);
+router.post("/invitations/bulk", postBulkInvitations);
 router.patch("/invitations/:id/revoke", patchInvitationRevoke);
 router.get("/payments", getRegistrationPayments);
 router.get("/learning-setup", getLearningSetup);
