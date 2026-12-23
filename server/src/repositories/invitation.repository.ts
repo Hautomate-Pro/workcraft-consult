@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, desc, eq, gt, isNull, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, isNotNull, sql } from "drizzle-orm";
 import {
   accountInvitations,
   auditEvents,
@@ -232,4 +232,21 @@ export async function revokeInvitation(actorId: string, id: string, reason: stri
     reason,
   });
   return "revoked" as const;
+}
+
+/** Which of these emails already have an invitation that is still usable. */
+export async function findActiveInvitationEmails(emails: string[]): Promise<Map<string, Date>> {
+  if (emails.length === 0) return new Map();
+  const rows = await getDb()
+    .select({ email: accountInvitations.email, expiresAt: accountInvitations.expiresAt })
+    .from(accountInvitations)
+    .where(
+      and(
+        inArray(accountInvitations.email, emails),
+        isNull(accountInvitations.acceptedAt),
+        isNull(accountInvitations.revokedAt),
+        gt(accountInvitations.expiresAt, new Date())
+      )
+    );
+  return new Map(rows.map((row) => [row.email, row.expiresAt]));
 }

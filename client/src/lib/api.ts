@@ -1222,3 +1222,16 @@ export const deleteClassGroup = (id: string) => request(`/api/admin/class-groups
 export const deleteProjectGroup = (id: string) => request(`/api/admin/project-groups/${id}`, { method: "DELETE" });
 export const moveMembership = (id: string, payload: { projectGroupId: string; reason: string }) =>
   request(`/api/admin/memberships/${id}/move`, { method: "POST", body: JSON.stringify(payload) });
+
+export type BulkInvitationRow = {
+  email: string;
+  status: "invited" | "skipped" | "invalid" | "failed";
+  message: string;
+  deliveryStatus?: "sent" | "not_configured" | "failed";
+  token?: string;
+};
+
+export async function bulkInviteLearners(cohortId: string, emails: string[]): Promise<BulkInvitationRow[]> {
+  const result = await postJson("/api/admin/invitations/bulk", { cohortId, emails });
+  return Array.isArray(result.results) ? (result.results as BulkInvitationRow[]) : [];
+}

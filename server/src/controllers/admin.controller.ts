@@ -31,9 +31,11 @@ import {
 } from "../repositories/admin.repository";
 import {
   createInvitation,
+  findActiveInvitationEmails,
   listInvitations,
   revokeInvitation,
 } from "../repositories/invitation.repository";
+import { auditEvents } from "../db";
 import { listRegistrationPayments } from "../repositories/registration-payment.repository";
 import { sendAccountStateEmail, sendInvitationEmail } from "../services/email.service";
 
@@ -750,6 +752,106 @@ export async function getAuditEvents(req: Request, res: Response, next: NextFunc
       actionPrefix: typeof req.query.action === "string" && req.query.action ? req.query.action.slice(0, 60) : undefined,
     });
     res.json({ events });
+  } catch (error) {
+    next(error);
+  }
+}
+
+const BULK_LIMIT = 25;
+const bulkInvitationBody = z.object({
+  cohortId: z.string().uuid(),
+  emails: z.array(z.string().max(320)).min(1).max(BULK_LIMIT),
+});
+
+type BulkRow = {
+  email: string;
+  status: "invited" | "skipped" | "invalid" | "failed";
+  message: string;
+  deliveryStatus?: "sent" | "not_configured" | "failed";
+  token?: string;
+};
+
+/** Invites several learners to one priced cohort. Send at most 25 per request. */
+export async function postBulkInvitations(req: Request, res: Response, next: NextFunction) {
+  const parsed = bulkInvitationBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: `Choose a cohort and send between 1 and ${BULK_LIMIT} email addresses at a time.` });
+    return;
+  }
+  try {
+    const rows: BulkRow[] = [];
+    const seen = new Set<string>();
+    const valid: string[] = [];
+    for (const raw of parsed.data.emails) {
+      const email = raw.trim().toLowerCase();
+      if (!email) continue;
+      if (!z.string().email().max(254).safeParse(email).success) {
+        rows.push({ email: raw.trim().slice(0, 80), status: "invalid", message: "Not a valid email address." });
+      } else if (seen.has(email)) {
+        rows.push({ email, status: "skipped", message: "Listed more than once." });
+      } else {
+        seen.add(email);
+        valid.push(email);
+      }
+    }
+    const active = await findActiveInvitationEmails(valid);
+    for (const email of valid) {
+      const expires = active.get(email);
+      if (expires) {
+        rows.push({ email, status: "skipped", message: `Already has an active invitation (expires ${expires.toUTCString()}).` });
+        continue;
+      }
+      const result = await createInvitation(res.locals.user.id, email, parsed.data.cohortId);
+      if ("error" in result) {
+        const message =
+          result.error === "account_exists"
+            ? "An account already exists for this email."
+            : result.error === "cohort_payment_not_configured"
+              ? "This cohort has no tuition or payment provider configured."
+              : result.error === "payment_in_progress"
+                ? "A payment is already in progress for this email."
+                : "An active invitation already exists.";
+        rows.push({ email, status: result.error === "cohort_payment_not_configured" ? "failed" : "skipped", message });
+        continue;
+      }
+      let deliveryStatus: "sent" | "not_configured" | "failed";
+      try {
+        const delivery = await sendInvitationEmail({
+          email: result.invitation.email,
+          token: result.token,
+          expiresAt: result.invitation.expiresAt,
+          cohortName: result.invitation.cohortName,
+          courseTitle: result.invitation.courseTitle,
+          amountMinor: result.invitation.amountMinor,
+          currency: result.invitation.currency,
+          paymentProvider: result.invitation.paymentProvider,
+        });
+        deliveryStatus = delivery.status;
+      } catch (error) {
+        console.error("Bulk invitation email failed.", error);
+        deliveryStatus = "failed";
+      }
+      rows.push({
+        email,
+        status: "invited",
+        message:
+          deliveryStatus === "sent"
+            ? "Invitation emailed."
+            : "Invitation created but not emailed. Share the link manually.",
+        deliveryStatus,
+        // The raw link is only handed back when the email did not go out.
+        ...(deliveryStatus === "sent" ? {} : { token: result.token }),
+      });
+    }
+    const count = (status: BulkRow["status"]) => rows.filter((row) => row.status === status).length;
+    await getDb().insert(auditEvents).values({
+      actorId: res.locals.user.id,
+      action: "invitation.bulk_import",
+      entityType: "cohort",
+      entityId: parsed.data.cohortId,
+      metadata: { invited: count("invited"), skipped: count("skipped"), invalid: count("invalid"), failed: count("failed") },
+    });
+    res.json({ results: rows });
   } catch (error) {
     next(error);
   }

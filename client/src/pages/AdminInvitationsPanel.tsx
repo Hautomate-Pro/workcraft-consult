@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Copy } from "lucide-react";
+import { BulkInvitePanel } from "../components/BulkInvitePanel";
 import {
   createAccountInvitation,
   fetchAccountInvitations,
@@ -223,6 +224,8 @@ export function AdminInvitationsPanel() {
           </p>
         )}
       </section>
+
+      <BulkInvitePanel cohorts={configuredCohorts} onDone={refreshInvitations} />
 
       <section className="overflow-x-auto rounded-xl border border-line bg-surface">
         {loading ? (
