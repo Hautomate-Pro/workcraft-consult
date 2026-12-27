@@ -13,7 +13,6 @@ import {
   createMilestone,
   getWorkspace,
   getProjectGroupDiscussion,
-  getPublicLearnerPortfolio,
   postProjectGroupMessage,
   saveLearnerPortfolioEntry,
   updateMilestoneProgress,
@@ -25,7 +24,6 @@ import { requireAuth } from "../middlewares/auth";
 
 const router = Router();
 
-router.get("/portfolio/:learnerId", getPublicLearnerPortfolio);
 router.use(requireAuth);
 router.get("/workspace", getWorkspace);
 router.get("/project-groups/:id/messages", getProjectGroupDiscussion);

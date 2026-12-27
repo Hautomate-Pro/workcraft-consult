@@ -43,3 +43,10 @@ export const passwordResetLimiter = rateLimit({
   limit: 8,
   message: { error: "Too many password reset attempts. Please try again in a few minutes." },
 });
+
+export const publicPortfolioLimiter = rateLimit({
+  ...base,
+  windowMs: 60 * 1000,
+  limit: 60,
+  message: { error: "Too many requests. Please try again shortly." },
+});

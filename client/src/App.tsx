@@ -16,6 +16,7 @@ import { InstructorProjectsPage } from "./pages/InstructorProjectsPage";
 import { InstructorSessionsPage } from "./pages/InstructorSessionsPage";
 import { LearnerPortalPage } from "./pages/LearnerPortalPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { MyPortfolioPage } from "./pages/MyPortfolioPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
 import { RegisterAccountPage } from "./pages/RegisterAccountPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
@@ -42,7 +43,7 @@ export default function App() {
         <Route path="/contact" element={<ContactPage />} />
         <Route path="/register-interest" element={<RegisterInterestPage />} />
         <Route path="/register" element={<RegisterAccountPage />} />
-        <Route path="/portfolio/:learnerId" element={<PortfolioPage />} />
+        <Route path="/portfolio/:ref" element={<PortfolioPage />} />
         <Route path="/learner-portal" element={<LearnerPortalPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
@@ -51,6 +52,14 @@ export default function App() {
           element={
             <RequireAuth>
               <DashboardPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/my-portfolio"
+          element={
+            <RequireAuth role="learner">
+              <MyPortfolioPage />
             </RequireAuth>
           }
         />
