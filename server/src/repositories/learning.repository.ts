@@ -863,36 +863,6 @@ export async function savePortfolioEntry(input: {
   return entry;
 }
 
-export async function getPublicPortfolio(learnerId: string) {
-  const entries = await getDb()
-    .select({
-      learnerName: users.fullName,
-      title: projectSubmissions.title,
-      summary: projectSubmissions.summary,
-      projectUrl: projectSubmissions.url,
-      reflection: portfolioEntries.reflection,
-      evidenceUrl: portfolioEntries.evidenceUrl,
-      approvedAt: projectSubmissions.reviewedAt,
-    })
-    .from(portfolioEntries)
-    .innerJoin(
-      projectSubmissions,
-      eq(portfolioEntries.submissionId, projectSubmissions.id)
-    )
-    .innerJoin(users, eq(portfolioEntries.learnerId, users.id))
-    .where(
-      and(
-        eq(portfolioEntries.learnerId, learnerId),
-        eq(portfolioEntries.isPublic, true),
-        eq(projectSubmissions.status, "approved"),
-        eq(users.accountState, "active")
-      )
-    )
-    .orderBy(desc(portfolioEntries.updatedAt));
-  if (entries.length === 0) return null;
-  return { learnerName: entries[0].learnerName, entries };
-}
-
 export async function instructorCanReviewProjectGroup(
   userId: string,
   projectGroupId: string

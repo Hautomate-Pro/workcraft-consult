@@ -2,6 +2,7 @@ import { Router } from "express";
 import adminRoutes from "./admin.routes";
 import assessmentRoutes from "./assessment.routes";
 import notificationRoutes from "./notification.routes";
+import portfolioRoutes from "./portfolio.routes";
 import authRoutes from "./auth.routes";
 import contactRoutes from "./contact.routes";
 import healthRoutes from "./health.routes";
@@ -21,5 +22,6 @@ router.use("/admin", adminRoutes);
 router.use("/learning", learningRoutes);
 router.use("/assessments", assessmentRoutes);
 router.use("/notifications", notificationRoutes);
+router.use("/portfolio", portfolioRoutes);
 
 export default router;

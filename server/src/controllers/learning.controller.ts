@@ -19,7 +19,6 @@ import {
   getProjectGroupRecipients,
   getProjectSubmission,
   getProjectSubmissionForLearner,
-  getPublicPortfolio as fetchPublicPortfolio,
   getResourceVersion,
   getLearningResourceForDownload,
   getLearningResourceStorageBytes,
@@ -1391,28 +1390,6 @@ export async function saveLearnerPortfolioEntry(
       isPublic: parsed.data.isPublic,
     });
     res.json({ entry });
-  } catch (error) {
-    next(error);
-  }
-}
-
-export async function getPublicLearnerPortfolio(
-  req: Request,
-  res: Response,
-  next: NextFunction
-) {
-  const learnerId = z.string().uuid().safeParse(req.params.learnerId);
-  if (!learnerId.success) {
-    res.status(404).json({ error: "Portfolio not found." });
-    return;
-  }
-  try {
-    const portfolio = await fetchPublicPortfolio(learnerId.data);
-    if (!portfolio) {
-      res.status(404).json({ error: "This portfolio is not available." });
-      return;
-    }
-    res.json({ portfolio });
   } catch (error) {
     next(error);
   }

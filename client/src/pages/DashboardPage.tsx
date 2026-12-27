@@ -124,7 +124,12 @@ export function DashboardPage() {
       />
       <section className="bg-bg py-14 sm:py-16">
         <Container className="max-w-5xl">
-          <div className="mb-6 flex justify-end">
+          <div className="mb-6 flex flex-wrap justify-end gap-x-6 gap-y-2">
+            {!isInstructor && (
+              <Link to="/my-portfolio" className="text-sm font-semibold text-accent underline-offset-4 hover:underline">
+                My portfolio →
+              </Link>
+            )}
             <Link to="/gradebook" className="text-sm font-semibold text-accent underline-offset-4 hover:underline">
               {isInstructor ? "Open gradebook" : "View my results"} →
             </Link>
@@ -794,23 +799,19 @@ function PortfolioEntryCard({
             className="mt-1"
           />
           <span>
-            Share this entry on my public portfolio
+            Include this entry in my portfolio
             <span className="mt-1 block text-xs leading-5 text-muted">
-              Anyone with your portfolio link can see this approved project, your reflection and evidence link.
+              Visitors only see it when your portfolio is shared. Private until you choose otherwise.
             </span>
           </span>
         </label>
         {isPublic && (
           <p className="text-sm text-muted">
-            Portfolio link:{" "}
-            <a
-              href={`/portfolio/${encodeURIComponent(learnerId)}`}
-              target="_blank"
-              rel="noreferrer"
-              className="font-semibold text-accent underline-offset-4 hover:underline"
-            >
-              Open your public portfolio
-            </a>
+            Choose who can see your portfolio, edit your profile and get your link in{" "}
+            <Link to="/my-portfolio" className="font-semibold text-accent underline-offset-4 hover:underline">
+              My portfolio
+            </Link>
+            .
           </p>
         )}
         {error && <p role="alert" className="text-sm text-bad">{error}</p>}

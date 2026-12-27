@@ -256,16 +256,25 @@ export type PortfolioEntry = {
   updatedAt: string;
 };
 
+export type PortfolioEvidence = {
+  kind: "individual" | "group";
+  title: string;
+  summary: string;
+  projectUrl: string;
+  reflection: string;
+  evidenceUrl: string | null;
+  approvedAt: string | null;
+  groupName: string | null;
+};
+
 export type PublicPortfolio = {
+  slug: string;
   learnerName: string;
-  entries: Array<{
-    title: string;
-    summary: string;
-    projectUrl: string;
-    reflection: string;
-    evidenceUrl: string | null;
-    approvedAt: string | null;
-  }>;
+  headline: string | null;
+  summary: string | null;
+  skills: string[];
+  tools: string[];
+  entries: PortfolioEvidence[];
 };
 
 export type CohortStatus = "draft" | "active" | "completed" | "archived";
@@ -1024,26 +1033,13 @@ export const savePortfolioEntry = (
     body: JSON.stringify(payload),
   });
 
-export async function fetchPublicPortfolio(learnerId: string): Promise<PublicPortfolio> {
-  const result = await request(`/api/learning/portfolio/${encodeURIComponent(learnerId)}`);
-  if (
-    !isRecord(result.portfolio) ||
-    typeof result.portfolio.learnerName !== "string" ||
-    !Array.isArray(result.portfolio.entries) ||
-    !result.portfolio.entries.every(
-      (entry) =>
-        isRecord(entry) &&
-        typeof entry.title === "string" &&
-        typeof entry.summary === "string" &&
-        typeof entry.projectUrl === "string" &&
-        typeof entry.reflection === "string" &&
-        (typeof entry.evidenceUrl === "string" || entry.evidenceUrl === null) &&
-        (typeof entry.approvedAt === "string" || entry.approvedAt === null)
-    )
-  ) {
-    throw new ApiError(500, "The server returned an unexpected response. Please try again.");
+export async function fetchPublicPortfolio(ref: string, key?: string): Promise<PublicPortfolio> {
+  const query = key ? `?key=${encodeURIComponent(key)}` : "";
+  const result = await request(`/api/portfolio/public/${encodeURIComponent(ref)}${query}`);
+  if (!isRecord(result.portfolio) || typeof result.portfolio.learnerName !== "string" || !Array.isArray(result.portfolio.entries)) {
+    throw new Error("This portfolio is not available.");
   }
-  return result.portfolio as PublicPortfolio;
+  return result.portfolio as unknown as PublicPortfolio;
 }
 
 export const createLearningResourceVersion = (
@@ -1235,3 +1231,45 @@ export async function bulkInviteLearners(cohortId: string, emails: string[]): Pr
   const result = await postJson("/api/admin/invitations/bulk", { cohortId, emails });
   return Array.isArray(result.results) ? (result.results as BulkInvitationRow[]) : [];
 }
+
+export type PortfolioVisibility = "private" | "unlisted" | "public";
+
+export type OwnPortfolio = {
+  slug: string;
+  visibility: PortfolioVisibility;
+  shareKey: string;
+  headline: string | null;
+  summary: string | null;
+  skills: string[];
+  tools: string[];
+};
+
+export type PortfolioWorkItem = {
+  kind: "individual" | "group";
+  id: string;
+  title: string;
+  summary: string;
+  url: string;
+  approvedAt: string | null;
+  groupName: string | null;
+  entry: { reflection: string; evidenceUrl: string | null; isPublic: boolean } | null;
+};
+
+export async function fetchMyPortfolio(): Promise<{ portfolio: OwnPortfolio; work: PortfolioWorkItem[] }> {
+  const result = await request("/api/portfolio/mine");
+  return { portfolio: result.portfolio as unknown as OwnPortfolio, work: (result.work ?? []) as PortfolioWorkItem[] };
+}
+export async function saveMyPortfolioProfile(payload: { headline: string; summary: string; skills: string[]; tools: string[] }) {
+  return (await request("/api/portfolio/mine/profile", { method: "PATCH", body: JSON.stringify(payload) })).portfolio as unknown as OwnPortfolio;
+}
+export async function saveMyPortfolioVisibility(payload: { visibility: PortfolioVisibility; slug?: string }) {
+  return (await request("/api/portfolio/mine/visibility", { method: "PATCH", body: JSON.stringify(payload) })).portfolio as unknown as OwnPortfolio;
+}
+export async function regeneratePortfolioKey() {
+  return (await request("/api/portfolio/mine/share-key", { method: "POST" })).portfolio as unknown as OwnPortfolio;
+}
+export const saveMyPortfolioEntry = (
+  kind: "individual" | "group",
+  id: string,
+  payload: { reflection: string; evidenceUrl?: string; isPublic: boolean }
+) => request(`/api/portfolio/mine/entries/${kind}/${id}`, { method: "PUT", body: JSON.stringify(payload) });

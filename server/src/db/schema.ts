@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   jsonb,
   pgEnum,
@@ -217,18 +218,43 @@ export const projectGroupMessages = pgTable("project_group_messages", {
   createdAt: createdAt(),
 });
 
+// One portfolio per learner: profile, visibility and the shareable address.
+export const portfolios = pgTable("portfolios", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  learnerId: uuid("learner_id").notNull().unique(),
+  slug: text("slug").notNull().unique(),
+  // private: only the learner. unlisted: anyone with the link including the key. public: anyone with the link.
+  visibility: text("visibility").notNull().default("private"),
+  shareKey: text("share_key").notNull(),
+  headline: text("headline"),
+  summary: text("summary"),
+  skills: text("skills").array().notNull().default(sql`'{}'::text[]`),
+  tools: text("tools").array().notNull().default(sql`'{}'::text[]`),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Evidence: either approved individual work (submission_id) or an accepted group deliverable (deliverable_id).
 export const portfolioEntries = pgTable(
   "portfolio_entries",
   {
     id: uuid("id").defaultRandom().primaryKey(),
-    submissionId: uuid("submission_id").notNull().unique(),
+    submissionId: uuid("submission_id").unique(),
+    deliverableId: uuid("deliverable_id"),
     learnerId: uuid("learner_id").notNull(),
     reflection: text("reflection").notNull(),
     evidenceUrl: text("evidence_url"),
     isPublic: boolean("is_public").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  }
+  },
+  (t) => [
+    uniqueIndex("portfolio_entries_learner_deliverable").on(t.learnerId, t.deliverableId),
+    check(
+      "portfolio_entries_one_source",
+      sql`(${t.submissionId} IS NOT NULL) <> (${t.deliverableId} IS NOT NULL)`
+    ),
+  ]
 );
 
 export const projectMilestones = pgTable("project_milestones", {
